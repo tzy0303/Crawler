@@ -80,8 +80,8 @@ function keepKey(key, existing) {
  *  同一次抓取裡同公司同名、不同 ID 的（例如同一課程開了好幾個日期）只記第一個看到的，其餘略過，
  *  不然每次抓取都會被不同日期輪流蓋掉、一直算成修改
  * sequence：{ at, count }（104 通知信）：每收到一封有這筆的信就算一次更新，不管內容有沒有改
- *  fields[at]（收信時間）比上次記下的新才算；同一封重讀、較舊的信 → 'same'
- *  fields[count] 每算一次 +1；新增、更新時間用收信時間；歷史一定寫一筆（通知時間 from→to，有改的欄位一起記）
+ *  fields[at]（通知日期）比上次記下的新才算；同一天其他封、同一封重讀、較舊的信 → 'same'
+ *  fields[count] 每算一次 +1；新增、更新時間用 fields[time]（收信時間）；歷史一定寫一筆（通知日期 from→to，有改的欄位一起記）
  * @returns {'new'|'updated'|'same'}
  */
 export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], partial = false, seen = null, sequence = null } = {}) {
@@ -102,7 +102,8 @@ export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], parti
       return 'same';
     }
     ev = { ...ev, fields: { ...ev.fields, [sequence.count]: old ? (Number(old[sequence.count]) || 1) + 1 : 1 } };
-    ts = at.length === 16 ? `${at}:00` : at;
+    const t = (sequence.time && typeof ev.fields?.[sequence.time] === 'string' && ev.fields[sequence.time]) || at;
+    ts = t.length === 16 ? `${t}:00` : t.length === 10 ? `${t} 00:00:00` : t;
   }
   const hash = contentHash(ev.fields, ev.description, volatile);
   const fieldsJson = JSON.stringify(ev.fields);

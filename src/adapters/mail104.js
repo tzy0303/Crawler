@@ -238,11 +238,12 @@ export function createMail104Adapter(env = process.env, { mailDir = env.MAIL_DIR
     id: 'mail104',
     name: '104 職缺通知信',
     baseUrl: 'https://www.104.com.tw',
-    // 每收到一封有這個職缺的信就算一次「更新」：用「通知時間」判斷是不是新的一封（見 sequence），
-    // 通知日期、通知次數、信件主旨跟著變，本身不另外算修改
-    volatileFields: ['信件主旨', '通知日期', '通知次數'],
-    // at：比上次記下的通知時間新才算（同一封信重讀、較舊的信不算）；count：每算一次 +1；新增、更新的時間用收信時間
-    sequence: { at: '通知時間', count: '通知次數' },
+    // 有這個職缺的信，每一天算一次「更新」：用「通知日期」判斷（見 sequence），同一天收到好幾封只算一次；
+    // 通知時間、通知次數、信件主旨跟著變，本身不另外算修改
+    volatileFields: ['信件主旨', '通知時間', '通知次數'],
+    // at：比上次記下的通知日期新才算（同一天其他封、同一封重讀、較舊的信不算）；count：每算一次 +1；
+    // time：新增、更新的時間用收信時間
+    sequence: { at: '通知日期', count: '通知次數', time: '通知時間' },
     // MAIL104_CONFIGURED=true：雲端匯出網頁時只需要知道「有設定信箱」，不必拿到信箱密碼
     configured: imap || hasEml(mailDir) || env.MAIL104_CONFIGURED === 'true',
 
