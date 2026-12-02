@@ -79,20 +79,33 @@ function keepKey(key, existing) {
  * seen：同一次抓取共用的 Set，記下已對到的資料列 id。
  *  同一次抓取裡同公司同名、不同 ID 的（例如同一課程開了好幾個日期）只記第一個看到的，其餘略過，
  *  不然每次抓取都會被不同日期輪流蓋掉、一直算成修改
+ * sequence：{ at, count }（104 通知信）：每收到一封有這筆的信就算一次更新，不管內容有沒有改
+ *  fields[at]（收信時間）比上次記下的新才算；同一封重讀、較舊的信 → 'same'
+ *  fields[count] 每算一次 +1；新增、更新時間用收信時間；歷史一定寫一筆（通知時間 from→to，有改的欄位一起記）
  * @returns {'new'|'updated'|'same'}
  */
-export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], partial = false, seen = null } = {}) {
-  const ts = now();
+export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], partial = false, seen = null, sequence = null } = {}) {
+  let ts = now();
   const nameKey = normalizeName(ev.name);
   const sourceId = ev.sourceId ?? null;
-  const hash = contentHash(ev.fields, ev.description, volatile);
-  const fieldsJson = JSON.stringify(ev.fields);
   const key = matchKey(ev.name, ev.fields, ev.owner);
   const existing = findExisting(db, siteId, sourceId, key, partial);
   if (existing) {
     if (seen?.has(existing.id)) return 'same';
     seen?.add(existing.id);
   }
+  const at = sequence ? ev.fields[sequence.at] : null;
+  if (at) {
+    const old = existing ? JSON.parse(existing.fields_json) : null;
+    if (old?.[sequence.at] && old[sequence.at] >= at) {
+      db.prepare('UPDATE events SET last_seen_at = ? WHERE id = ?').run(ts, existing.id);
+      return 'same';
+    }
+    ev = { ...ev, fields: { ...ev.fields, [sequence.count]: old ? (Number(old[sequence.count]) || 1) + 1 : 1 } };
+    ts = at.length === 16 ? `${at}:00` : at;
+  }
+  const hash = contentHash(ev.fields, ev.description, volatile);
+  const fieldsJson = JSON.stringify(ev.fields);
 
   if (!existing) {
     const { lastInsertRowid } = db.prepare(
@@ -128,8 +141,8 @@ export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], parti
   if ((existing.description ?? '') !== (ev.description ?? '')) {
     changes['活動說明'] = { from: existing.description ?? null, to: ev.description ?? null };
   }
-  // 只是多了欄位（∅ → 有值，通常是抓取程式改版多抓到東西）：靜默補上，不算更新
-  if (Object.values(changes).every((c) => c.from === null)) {
+  // 只是多了欄位（∅ → 有值，通常是抓取程式改版多抓到東西）：靜默補上，不算更新（sequence 的新信一律算）
+  if (!at && Object.values(changes).every((c) => c.from === null)) {
     db.prepare('UPDATE events SET fields_json = ?, match_key = ?, description = ?, content_hash = ?, url = ?, source_id = ?, last_seen_at = ? WHERE id = ?')
       .run(fieldsJson, storeKey, ev.description ?? null, hash, ev.url ?? null, keepId, ts, existing.id);
     return 'same';

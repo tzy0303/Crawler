@@ -36,7 +36,8 @@ export async function runCrawl(db, adapter, { maxPages = 30, initialPages = 20, 
     const derived = addDerivedFields(fields, { defaultLocation: adapter.defaultLocation, text: extra.description });
     const result = upsertEvent(db, adapter.id,
       { name: item.name, url: item.url, sourceId: item.sourceId, owner: extra.owner ?? item.owner ?? null, fields, description: extra.description },
-      { runId, seen: seenRows, volatile: [...volatile, ...derived], partial });
+      // sequence（104 通知信）：同一筆在這次讀到的每封信都要算，不用 seen 擋
+      { runId, seen: adapter.sequence ? null : seenRows, volatile: [...volatile, ...derived], partial, sequence: adapter.sequence });
     stats.seen++;
     if (result === 'new') {
       stats.newCount++;
@@ -54,13 +55,13 @@ export async function runCrawl(db, adapter, { maxPages = 30, initialPages = 20, 
       stats.pages = 1;
       for (const item of items) {
         const key = normalizeName(item.name);
-        if (seenKeys.has(key)) continue;
+        if (!adapter.sequence && seenKeys.has(key)) continue;
         seenKeys.add(key);
         record(item);
       }
       recomputeSiteFields(db, adapter.id);
       finishRun(db, runId, stats);
-      log(`[${adapter.id}] run #${runId} 完成：${items.length} 筆、新增 ${stats.newCount}、修改 ${stats.updatedCount}`);
+      log(`[${adapter.id}] run #${runId} 完成：${items.length} 筆（含同一職缺在不同信）、新增 ${stats.newCount}、修改 ${stats.updatedCount}`);
       return { runId, ...stats };
     }
 

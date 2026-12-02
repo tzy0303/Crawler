@@ -704,15 +704,29 @@ test('列表頁遇到真人驗證、網站有官方 RSS → 改讀 RSS', async (
   assert.equal(r.newCount, 1);
 });
 
-test('104：同一個職缺出現在新的一封信 → 算更新（記下通知日期變化）；同一封信重讀不算', () => {
+test('104：同公司同名稱每收到一封信就 +1（沒改也算、同一天兩封也算），有改的記下改哪；同一封重讀不算；換編號仍是同一筆', () => {
   const db = openDb(':memory:');
   db.prepare("INSERT INTO sites (id, name, base_url) VALUES ('mail104', '104', 'https://www.104.com.tw')").run();
-  const { volatileFields: volatile } = createMail104Adapter({});
-  const job = (date, subject) => ({ name: '後端工程師｜甲公司', url: 'https://www.104.com.tw/job/abc', sourceId: 'abc',
-    fields: { 公司: '甲公司', 發送者: '系統', 通知日期: date, 信件主旨: subject } });
-  assert.equal(upsertEvent(db, 'mail104', job('2026-12-01', '12/01的配對日報'), { volatile }), 'new');
-  assert.equal(upsertEvent(db, 'mail104', job('2026-12-01', '12/01的配對日報'), { volatile }), 'same');
-  assert.equal(upsertEvent(db, 'mail104', job('2026-12-02', '12/02的配對日報'), { volatile }), 'updated');
-  const hist = db.prepare('SELECT changes_json FROM event_history').all().map((r) => JSON.parse(r.changes_json));
-  assert.deepEqual(hist, [{ 通知日期: { from: '2026-12-01', to: '2026-12-02' } }]);
+  const { volatileFields: volatile, sequence } = createMail104Adapter({});
+  const job = (at, { id = 'abc', 薪資 = '月薪 4萬' } = {}) => ({ name: '後端工程師｜甲公司', url: `https://www.104.com.tw/job/${id}`, sourceId: id,
+    fields: { 公司: '甲公司', 發送者: '系統', 薪資, 通知日期: at.slice(0, 10), 通知時間: at, 信件主旨: `${at}的配對日報` } });
+  const up = (j) => upsertEvent(db, 'mail104', j, { volatile, sequence });
+  assert.equal(up(job('2026-12-01 08:00')), 'new');
+  assert.equal(up(job('2026-12-01 08:00')), 'same');                     // 同一封信重讀
+  assert.equal(up(job('2026-12-01 20:00')), 'updated');                  // 同一天第二封，沒改也算
+  assert.equal(up(job('2026-12-02 08:00', { 薪資: '月薪 5萬' })), 'updated'); // 改了薪資
+  assert.equal(up(job('2026-12-03 08:00', { id: 'xyz', 薪資: '月薪 5萬' })), 'updated'); // 104 重開換了編號
+  assert.equal(up(job('2026-12-02 08:00')), 'same');                     // 較舊的信
+  const ev = db.prepare('SELECT * FROM events').all();
+  assert.equal(ev.length, 1);
+  assert.equal(JSON.parse(ev[0].fields_json)['通知次數'], 4);
+  assert.equal(ev[0].created_at, '2026-12-01 08:00:00');
+  assert.equal(ev[0].updated_at, '2026-12-03 08:00:00');
+  const hist = db.prepare('SELECT changed_at, changes_json FROM event_history ORDER BY id').all()
+    .map((r) => [r.changed_at, JSON.parse(r.changes_json)]);
+  assert.deepEqual(hist, [
+    ['2026-12-01 20:00:00', { 通知時間: { from: '2026-12-01 08:00', to: '2026-12-01 20:00' } }],
+    ['2026-12-02 08:00:00', { 通知時間: { from: '2026-12-01 20:00', to: '2026-12-02 08:00' }, 薪資: { from: '月薪 4萬', to: '月薪 5萬' } }],
+    ['2026-12-03 08:00:00', { 通知時間: { from: '2026-12-02 08:00', to: '2026-12-03 08:00' } }],
+  ]);
 });

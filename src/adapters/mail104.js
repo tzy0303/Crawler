@@ -108,7 +108,8 @@ export function parseJobMail(html, { date = null, subject = '' } = {}) {
     jobs.get(id).push(a);
   });
 
-  const mailDate = date ? new Date(date).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).slice(0, 10) : null;
+  const mailAt = date ? new Date(date).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }) : null; // 收信時間（台灣）
+  const mailDate = mailAt?.slice(0, 10) ?? null;
   const items = [];
   for (const [id, anchors] of jobs) {
     const titleA = anchors.find((a) => isTitleAnchor($, a));
@@ -160,6 +161,7 @@ export function parseJobMail(html, { date = null, subject = '' } = {}) {
     // 誰發的：企業主動寄（「【某公司】發給您的【詢問意願】」、面試邀請）或 104 系統自動配對（配對日報、職缺通知）
     fields['發送者'] = /發給您的|詢問意願|邀請|面試/.test(subject) ? '企業' : '系統';
     if (mailDate) fields['通知日期'] = mailDate;
+    if (mailAt) fields['通知時間'] = mailAt.slice(0, 16);
     if (subject) fields['信件主旨'] = clean(subject);
 
     items.push({
@@ -236,13 +238,16 @@ export function createMail104Adapter(env = process.env, { mailDir = env.MAIL_DIR
     id: 'mail104',
     name: '104 職缺通知信',
     baseUrl: 'https://www.104.com.tw',
-    // 通知日期不列入：104 又寄了同一個職缺（出現在新的一封信）就算一次「更新」，最新更新時間跟著變
-    volatileFields: ['信件主旨'],
+    // 每收到一封有這個職缺的信就算一次「更新」：用「通知時間」判斷是不是新的一封（見 sequence），
+    // 通知日期、通知次數、信件主旨跟著變，本身不另外算修改
+    volatileFields: ['信件主旨', '通知日期', '通知次數'],
+    // at：比上次記下的通知時間新才算（同一封信重讀、較舊的信不算）；count：每算一次 +1；新增、更新的時間用收信時間
+    sequence: { at: '通知時間', count: '通知次數' },
     // MAIL104_CONFIGURED=true：雲端匯出網頁時只需要知道「有設定信箱」，不必拿到信箱密碼
     configured: imap || hasEml(mailDir) || env.MAIL104_CONFIGURED === 'true',
 
-    /** 取代列表分頁：讀信（IMAP 和/或 mail 資料夾）→ 職缺（同一職缺出現在多封信時，以最新一封為準） */
-    async collect({ isFirstRun, sinceDays = 3, initialDays = 30, log }) {
+    /** 取代列表分頁：讀信（IMAP 和/或 mail 資料夾）→ 職缺 */
+    async collect({ isFirstRun, sinceDays = 3, initialDays = 90, log }) {
       if (!this.configured) {
         throw new Error('尚未設定信箱：請在 .env 設定 IMAP_USER、IMAP_PASSWORD，或把 104 通知信的 .eml 放進 mail 資料夾');
       }
@@ -251,9 +256,8 @@ export function createMail104Adapter(env = process.env, { mailDir = env.MAIL_DIR
         ...(await readMailDir(mailDir, log)),
       ];
       mails.sort((a, b) => new Date(a.date) - new Date(b.date));
-      const byId = new Map();
-      for (const m of mails) for (const item of parseJobMail(m.html, m)) byId.set(item.sourceId, item);
-      return [...byId.values()];
+      // 每封信的每個職缺都送出（舊到新），同一個職缺出現在幾封信就算幾次；重複讀到的由 sequence 判斷略過
+      return mails.flatMap((m) => parseJobMail(m.html, m));
     },
   };
 }

@@ -35,6 +35,12 @@ const MIGRATIONS = {
         CASE json_extract(fields_json, '$.類型') WHEN '企業邀請' THEN '企業' ELSE '系統' END)
       WHERE site_id = 'mail104' AND json_extract(fields_json, '$.類型') IS NOT NULL`).run();
   },
+  // 104 改成「同公司同名稱，每收到一封信就算一次更新」：清掉 104 的資料，下次當作首次抓取，從第一封信（最近 90 天）依序重算
+  '2026-12-02-mail104-recount': () => {
+    db.prepare("DELETE FROM event_history WHERE event_id IN (SELECT id FROM events WHERE site_id = 'mail104')").run();
+    db.prepare("DELETE FROM events WHERE site_id = 'mail104'").run();
+    db.prepare("DELETE FROM site_fields WHERE site_id = 'mail104'").run();
+  },
 };
 for (const [id, run] of Object.entries(MIGRATIONS)) {
   if (db.prepare('SELECT 1 FROM migrations WHERE id = ?').get(id)) continue;

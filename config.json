@@ -12,7 +12,7 @@
     "mail104": {
       "enabled": true,
       "sinceDays": 3,
-      "initialDays": 30
+      "initialDays": 90
     },
     "ithelp": {
       "enabled": true,
