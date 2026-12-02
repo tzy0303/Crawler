@@ -411,15 +411,87 @@ document.querySelectorAll('[data-quick]').forEach((el) => (el.onclick = () => qu
 $('dlCsv').onclick = () => download('csv').catch((e) => alert(errMsg(e)));
 $('dlJson').onclick = () => download('json').catch((e) => alert(errMsg(e)));
 
+// ---- 篩選紀錄：按「套用篩選」時記下左邊的條件（每個網站各自最近 15 組，存在這台瀏覽器），左上方直接選就套用 ----
+const STATIC_KEYS = ['q', 'created_from', 'created_to', 'updated_from', 'updated_to', 'kind'];
+const histKey = () => `filterHistory:${$('site').value}`;
+function readHist() {
+  try { const l = JSON.parse(localStorage.getItem(histKey()) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+function writeHist(list) {
+  try { localStorage.setItem(histKey(), JSON.stringify(list)); } catch { /* 無痕模式等存不了就算了 */ }
+}
+function snapshotFilters() {
+  const s = { dyn: buildFilters() };
+  for (const k of STATIC_KEYS) if ($(k).value) s[k] = $(k).value;
+  return s;
+}
+/** 條件 → 一行說明（也用來判斷是不是同一組） */
+function describeFilters(s) {
+  const parts = [];
+  const range = (a, b) => `${a || ''}～${b || ''}`;
+  if (s.q) parts.push(`關鍵字「${s.q}」`);
+  if (s.created_from || s.created_to) parts.push(`首次出現 ${range(s.created_from, s.created_to)}`);
+  if (s.updated_from || s.updated_to) parts.push(`最新更新 ${range(s.updated_from, s.updated_to)}`);
+  if (s.kind) parts.push([...$('kind').options].find((o) => o.value === s.kind)?.textContent ?? s.kind);
+  for (const [k, c] of Object.entries(s.dyn ?? {})) {
+    if (c.eq) parts.push(`${k}：${[].concat(c.eq).join('、')}`);
+    else if (c.like) parts.push(`${k}含「${c.like}」`);
+    else parts.push(`${k} ${range(c.min, c.max)}`);
+  }
+  return parts.join('；');
+}
+function renderHist() {
+  const list = readHist();
+  $('savedBox').hidden = !list.length;
+  $('saved').innerHTML = '<option value="">選一組之前用過的條件…</option>' +
+    list.map((s, i) => `<option value="${i}">${esc(describeFilters(s))}</option>`).join('');
+}
+function rememberFilters() {
+  const s = snapshotFilters();
+  const label = describeFilters(s);
+  if (!label) return; // 沒設任何條件不記
+  writeHist([s, ...readHist().filter((x) => describeFilters(x) !== label)].slice(0, 15));
+  renderHist();
+}
+function restoreFilters(s) {
+  for (const k of STATIC_KEYS) $(k).value = s[k] ?? '';
+  fields.forEach((f, i) => {
+    const id = `f${i}`, c = s.dyn?.[f.key] ?? {};
+    if (f.type === 'enum' || f.type === 'tags') {
+      const want = new Set([].concat(c.eq ?? []));
+      $(id).querySelectorAll('input').forEach((x) => (x.checked = want.has(x.value)));
+      msLabel($(id));
+    } else if (f.type === 'date' || f.type === 'number') {
+      $(`${id}_min`).value = c.min ?? ''; $(`${id}_max`).value = c.max ?? '';
+    } else $(id).value = c.like ?? '';
+  });
+}
+$('saved').onchange = () => {
+  const s = readHist()[$('saved').value];
+  if (!s) return;
+  restoreFilters(s);
+  state.page = 1;
+  loadEvents();
+};
+$('savedDel').onclick = () => {
+  const i = $('saved').value;
+  if (i === '') return alert('先在左邊選要刪除的那一組');
+  const list = readHist();
+  list.splice(Number(i), 1);
+  writeHist(list);
+  renderHist();
+};
+
 async function refreshAll() {
   await Promise.all([loadRuns(), loadFields(), loadSummary()]);
+  renderHist();
   document.querySelectorAll('#quick .chip').forEach((c) => c.classList.toggle('on', c.dataset.quick === 'all'));
   state.page = 1;
   await loadEvents();
 }
 
 $('site').onchange = refreshAll;
-$('apply').onclick = () => { state.page = 1; loadEvents(); };
+$('apply').onclick = () => { rememberFilters(); state.page = 1; loadEvents(); };
 $('reset').onclick = () => {
   document.querySelectorAll('aside input:not([type=checkbox]), aside select:not(#site)').forEach((el) => (el.value = ''));
   document.querySelectorAll('aside .ms input:checked').forEach((el) => (el.checked = false));
