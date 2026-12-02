@@ -40,7 +40,8 @@
   details.ms summary::-webkit-details-marker { display:none; }
   details.ms summary::after { content:'▾'; position:absolute; right:10px; color:var(--muted); }
   details.ms[open] summary { outline:2px solid var(--accent-soft); border-color:var(--accent); }
-  .ms-list { position:absolute; z-index:20; left:0; right:0; margin-top:4px; max-height:260px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:7px; padding:4px; box-shadow:0 6px 18px rgba(0,0,0,.15); }
+  /* 展開時把下面的欄位往下推，不蓋住「篩選」按鈕 */
+  .ms-list { margin-top:4px; max-height:220px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:7px; padding:4px; }
   .ms-list label { display:flex; align-items:center; gap:8px; margin:0; padding:5px 6px; font-size:14px; font-weight:normal; color:var(--text); cursor:pointer; border-radius:5px; }
   .ms-list label:hover { background:var(--accent-soft); }
   .ms-list input { width:auto; margin:0; }
@@ -200,6 +201,6 @@
     <div class="full row" style="justify-content:flex-end;margin-top:8px"><span id="sf_msg" style="flex:1"></span><button id="sf_cancel" style="flex:0 0 auto">清除</button><button id="sf_save" class="primary" style="flex:0 0 auto">儲存網站</button></div>
   </div>
 </dialog>
-<script src="app.js"></script>
+<!-- 改了 app.js 就換 ?v=，瀏覽器才不會繼續用舊的 --><script src="app.js?v=20261202-2"></script>
 </body>
 </html>
