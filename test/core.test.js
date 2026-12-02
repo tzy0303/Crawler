@@ -703,3 +703,16 @@ test('列表頁遇到真人驗證、網站有官方 RSS → 改讀 RSS', async (
   const r = await runCrawl(db, beclass, { fetch, log: () => {} });
   assert.equal(r.newCount, 1);
 });
+
+test('104：同一個職缺出現在新的一封信 → 算更新（記下通知日期變化）；同一封信重讀不算', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO sites (id, name, base_url) VALUES ('mail104', '104', 'https://www.104.com.tw')").run();
+  const { volatileFields: volatile } = createMail104Adapter({});
+  const job = (date, subject) => ({ name: '後端工程師｜甲公司', url: 'https://www.104.com.tw/job/abc', sourceId: 'abc',
+    fields: { 公司: '甲公司', 發送者: '系統', 通知日期: date, 信件主旨: subject } });
+  assert.equal(upsertEvent(db, 'mail104', job('2026-12-01', '12/01的配對日報'), { volatile }), 'new');
+  assert.equal(upsertEvent(db, 'mail104', job('2026-12-01', '12/01的配對日報'), { volatile }), 'same');
+  assert.equal(upsertEvent(db, 'mail104', job('2026-12-02', '12/02的配對日報'), { volatile }), 'updated');
+  const hist = db.prepare('SELECT changes_json FROM event_history').all().map((r) => JSON.parse(r.changes_json));
+  assert.deepEqual(hist, [{ 通知日期: { from: '2026-12-01', to: '2026-12-02' } }]);
+});

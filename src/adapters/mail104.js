@@ -236,7 +236,8 @@ export function createMail104Adapter(env = process.env, { mailDir = env.MAIL_DIR
     id: 'mail104',
     name: '104 職缺通知信',
     baseUrl: 'https://www.104.com.tw',
-    volatileFields: ['通知日期', '信件主旨'],
+    // 通知日期不列入：104 又寄了同一個職缺（出現在新的一封信）就算一次「更新」，最新更新時間跟著變
+    volatileFields: ['信件主旨'],
     // MAIL104_CONFIGURED=true：雲端匯出網頁時只需要知道「有設定信箱」，不必拿到信箱密碼
     configured: imap || hasEml(mailDir) || env.MAIL104_CONFIGURED === 'true',
 
