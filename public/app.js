@@ -300,11 +300,12 @@ async function loadEvents() {
   const FIRST = ['發送者', '通知次數', '地區', '公司', '薪資'], HIDE = ['縣市', '地點', '信件主旨', '通知日期', '通知時間'];
   const cols = [...FIRST.filter((k) => keys.includes(k)), ...keys.filter((k) => !FIRST.includes(k) && !HIDE.includes(k))].slice(0, SHOW_COLS);
   const th = (key, label) => `<th data-sort="${key}">${label}${state.sort === key ? (state.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
-  const head = `<thead><tr>${th('name', '名稱')}${cols.map((c) => th(`f:${c}`, esc(c))).join('')}${th('created', '首次出現')}${th('updated', '最新更新')}${th('history', '歷史時間點')}</tr></thead>`;
-  const body = data.rows.map((r) => {
+  const head = `<thead><tr><th class="no">#</th>${th('name', '名稱')}${cols.map((c) => th(`f:${c}`, esc(c))).join('')}${th('created', '首次出現')}${th('updated', '最新更新')}${th('history', '歷史時間點')}</tr></thead>`;
+  const base = (data.page - 1) * data.size;
+  const body = data.rows.map((r, i) => {
     const isNew = lastRun && r.created_run === lastRun.id;
     const isUpd = lastRun && r.updated_run === lastRun.id && r.created_run !== r.updated_run;
-    return `<tr><td class="name">${isNew ? '<span class="badge b-new">新</span>' : ''}${isUpd ? '<span class="badge b-upd">改</span>' : ''}<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener" title="到原網站">${esc(r.name)} ↗</a></td>` +
+    return `<tr><td class="no">${base + i + 1}</td><td class="name">${isNew ? '<span class="badge b-new">新</span>' : ''}${isUpd ? '<span class="badge b-upd">改</span>' : ''}<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener" title="到原網站">${esc(r.name)} ↗</a></td>` +
       cols.map((c) => `<td data-l="${esc(c)}">${esc(r.fields[c])}</td>`).join('') +
       timeCell(r.first_seen, '首次出現') + timeCell(r.latest, '最新更新') +
       `<td data-l="歷史時間點"><button class="hist" data-id="${r.id}" title="查看詳情與修改紀錄&#10;${esc(r.timeline.join('\n'))}">${r.timeline.length} 個・詳情</button></td></tr>`;
@@ -312,9 +313,9 @@ async function loadEvents() {
   let empty = '';
   if (!data.total) {
     empty = $('site').value === 'mail104' && !p.has('filters') && !p.has('q')
-      ? `<tr><td colspan="9" class="empty">還沒有職缺。系統會讀信箱裡 104 寄來的「職缺通知信」：<br>
+      ? `<tr><td colspan="10" class="empty">還沒有職缺。系統會讀信箱裡 104 寄來的「職缺通知信」：<br>
         到 104 搜尋職缺 → 儲存搜尋條件 →「訂閱・管理通知」選每日發送。收到後每天 ${esc(STATIC?.crawlTime ?? '06:00')} 會自動出現。</td></tr>`
-      : '<tr><td colspan="9" class="empty">沒有符合條件的資料</td></tr>';
+      : '<tr><td colspan="10" class="empty">沒有符合條件的資料</td></tr>';
   }
   $('tbl').innerHTML = head + '<tbody>' + body + empty + '</tbody>';
   const pages = Math.max(1, Math.ceil(data.total / data.size));
