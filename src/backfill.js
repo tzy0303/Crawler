@@ -36,6 +36,27 @@ const MIGRATIONS = {
       WHERE site_id = 'mail104' AND json_extract(fields_json, '$.類型') IS NOT NULL`).run();
   },
   // 104 改成「同公司同名稱，每收到一封信就算一次更新」：清掉 104 的資料，下次當作首次抓取，從第一封信（最近 90 天）依序重算
+  // ACCUPASS：之前把頁面側欄推薦、客服資訊的「標籤：值」也當成欄位。只留活動資料（JSON-LD）的欄位，
+  // 修改紀錄裡這些雜項的變動也拿掉（只剩雜項的整筆刪掉），最新更新時間跟著重算
+  '2026-12-02-accupass-clean-fields': () => {
+    const KEEP = new Set(['日期', '結束日期', '地點', '地區', '縣市', '主辦單位']);
+    const pick = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => KEEP.has(k)));
+    const evs = db.prepare("SELECT id, fields_json FROM events WHERE site_id = 'accupass-com'").all();
+    for (const e of evs) {
+      db.prepare('UPDATE events SET fields_json = ? WHERE id = ?').run(JSON.stringify(pick(JSON.parse(e.fields_json))), e.id);
+      for (const h of db.prepare('SELECT id, changes_json FROM event_history WHERE event_id = ?').all(e.id)) {
+        const all = JSON.parse(h.changes_json);
+        // 名稱、活動說明的修改照留
+        const kept = Object.fromEntries(Object.entries(all).filter(([k]) => KEEP.has(k) || k === '名稱' || k === '活動說明'));
+        if (!Object.keys(kept).length) db.prepare('DELETE FROM event_history WHERE id = ?').run(h.id);
+        else db.prepare('UPDATE event_history SET changes_json = ? WHERE id = ?').run(JSON.stringify(kept), h.id);
+      }
+      const last = db.prepare('SELECT changed_at, run_id FROM event_history WHERE event_id = ? ORDER BY changed_at DESC, id DESC LIMIT 1').get(e.id);
+      if (last) db.prepare('UPDATE events SET updated_at = ?, updated_run = ? WHERE id = ?').run(last.changed_at, last.run_id, e.id);
+      else db.prepare('UPDATE events SET updated_at = created_at, updated_run = created_run WHERE id = ?').run(e.id);
+    }
+    db.prepare("DELETE FROM site_fields WHERE site_id = 'accupass-com'").run();
+  },
   '2026-12-02-mail104-recount-daily': () => {
     // 同一天收到好幾封只算一次：再清一次，從第一封信重算（上一版是每封都算）
     db.prepare("DELETE FROM event_history WHERE event_id IN (SELECT id FROM events WHERE site_id = 'mail104')").run();

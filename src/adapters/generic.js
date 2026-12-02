@@ -179,7 +179,7 @@ function extractFields(lines) {
   return fields;
 }
 
-/** schema.org Event（JSON-LD）：地點、日期 */
+/** schema.org Event（JSON-LD）：地點、日期、主辦單位 */
 function jsonLdFields($) {
   const out = {};
   $('script[type="application/ld+json"]').each((_, el) => {
@@ -202,6 +202,9 @@ function jsonLdFields($) {
     }
     if (ev.startDate) out['日期'] = String(ev.startDate).slice(0, 10);
     if (ev.endDate) out['結束日期'] = String(ev.endDate).slice(0, 10);
+    const org = [].concat(ev.organizer ?? [])[0];
+    const orgName = typeof org === 'string' ? org : org?.name;
+    if (orgName && String(orgName).trim()) out['主辦單位'] = String(orgName).trim();
   });
   return out;
 }
@@ -273,8 +276,10 @@ export function createGenericAdapter(cfg) {
             const $ = cheerio.load(html);
             const main = cfg.contentSelector ? $(cfg.contentSelector).first() : guessMain($);
             const lines = toLines($, main.length ? main : $('body'));
-            // JSON-LD 的資料比較準，優先使用；頁面上「標籤：值」補其他欄位
-            const fields = { ...extractFields(lines), ...jsonLdFields($) };
+            // 頁面有 schema.org 活動資料（JSON-LD）就只用它：比較準，而且頁面上其他「標籤：值」
+            // 常是側欄推薦、客服資訊（例如 ACCUPASS），不是這個活動的。沒有才從頁面文字抽欄位
+            const ld = jsonLdFields($);
+            const fields = Object.keys(ld).length ? ld : extractFields(lines);
             const name = cfg.titleSelector ? $(cfg.titleSelector).first().text().trim() : null;
             return { name, fields, description: cfg.trackDescription ? lines.join('\n').slice(0, 20000) : null };
           },

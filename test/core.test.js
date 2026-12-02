@@ -731,3 +731,17 @@ test('104：同公司同名稱每一天收到就 +1（沒改也算、同一天�
     ['2026-12-04 08:00:00', { 通知日期: { from: '2026-12-03', to: '2026-12-04' } }],
   ]);
 });
+
+test('通用網站：詳細頁有 JSON-LD 活動資料就只用它，側欄推薦、客服資訊的「標籤：值」不當欄位', () => {
+  const a = createGenericAdapter({ id: 'x', name: 'x', listUrl: 'https://example.com/' });
+  const ld = { '@type': 'Event', startDate: '2026-12-11T10:00', endDate: '2026-12-13', organizer: { name: '甲單位' },
+    location: { name: '松山文創園區', address: '台北市信義區光復南路133號' } };
+  const html = `<html><head><script type="application/ld+json">${JSON.stringify(ld)}</script></head>
+    <body><main><p>活動介紹很長很長很長很長很長很長很長很長很長很長很長很長很長很長很長很長很長</p>
+    <p>草山冬日採集：香料耶誕花圈</p><p>Email：service@example.com</p></main></body></html>`;
+  assert.deepEqual(a.parseDetail(html).fields,
+    { 日期: '2026-12-11', 結束日期: '2026-12-13', 主辦單位: '甲單位', 地點: '松山文創園區（台北市信義區光復南路133號）' });
+  // 沒有 JSON-LD → 照舊從頁面文字抽
+  const plain = '<html><body><main><p>這是一段夠長的活動介紹文字，這是一段夠長的活動介紹文字，這是一段夠長的活動介紹文字</p><p>費用：500 元</p></main></body></html>';
+  assert.equal(a.parseDetail(plain).fields['費用'], '500 元');
+});
