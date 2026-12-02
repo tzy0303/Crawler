@@ -35,6 +35,15 @@
   label { display:block; font-size:12px; color:var(--muted); margin-top:8px; }
   input, select, button { font:inherit; padding:6px 9px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--text); width:100%; }
   input:focus, select:focus { outline:2px solid var(--accent-soft); border-color:var(--accent); }
+  details.ms { position:relative; }
+  details.ms summary { list-style:none; cursor:pointer; padding:6px 28px 6px 9px; border:1px solid var(--line); border-radius:7px; background:var(--card); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; position:relative; }
+  details.ms summary::-webkit-details-marker { display:none; }
+  details.ms summary::after { content:'▾'; position:absolute; right:10px; color:var(--muted); }
+  details.ms[open] summary { outline:2px solid var(--accent-soft); border-color:var(--accent); }
+  .ms-list { position:absolute; z-index:20; left:0; right:0; margin-top:4px; max-height:260px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:7px; padding:4px; box-shadow:0 6px 18px rgba(0,0,0,.15); }
+  .ms-list label { display:flex; align-items:center; gap:8px; margin:0; padding:5px 6px; font-size:14px; font-weight:normal; color:var(--text); cursor:pointer; border-radius:5px; }
+  .ms-list label:hover { background:var(--accent-soft); }
+  .ms-list input { width:auto; margin:0; }
   .row { display:flex; gap:6px; } .row > * { flex:1; min-width:0; }
   button { cursor:pointer; width:auto; }
   button:hover:not(:disabled) { border-color:var(--accent); }

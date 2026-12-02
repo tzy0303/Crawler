@@ -247,18 +247,29 @@ async function loadFields() {
   $('dynFilters').innerHTML = fields.length ? fields.map((f, i) => {
     const id = `f${i}`;
     const head = `<label>${esc(f.key)} <span class="muted">${Math.round(f.coverage * 100)}%</span></label>`;
-    if (f.type === 'enum' || f.type === 'tags') return head + `<select id="${id}"><option value="">全部</option>${f.values.map((v) => `<option value="${esc(v.value)}">${esc(v.value)}（${v.count}）</option>`).join('')}</select>`;
+    // 選項類：可以勾好幾個（符合其中一個就列出）
+    if (f.type === 'enum' || f.type === 'tags') return head + `<details class="ms" id="${id}"><summary>全部</summary><div class="ms-list">${f.values.map((v) => `<label><input type="checkbox" value="${esc(v.value)}">${esc(v.value)}（${v.count}）</label>`).join('')}</div></details>`;
     if (f.type === 'date') return head + `<div class="row"><input type="date" id="${id}_min"><input type="date" id="${id}_max"></div>`;
     if (f.type === 'number') return head + `<div class="row"><input type="number" id="${id}_min" placeholder="最小"><input type="number" id="${id}_max" placeholder="最大"></div>`;
     return head + `<input id="${id}" placeholder="包含…">`;
   }).join('') : '<span class="muted">尚無資料，先抓取一次</span>';
 }
 
+const msValues = (id) => [...$(id).querySelectorAll('input:checked')].map((x) => x.value);
+/** 多選框的標題：沒勾 → 全部；勾了 → 列出勾的值 */
+function msLabel(box) {
+  const v = msValues(box.id);
+  box.querySelector('summary').textContent = !v.length ? '全部' : v.length <= 2 ? v.join('、') : `${v.slice(0, 2).join('、')} 等 ${v.length} 項`;
+}
+$('dynFilters').addEventListener('change', (ev) => { const box = ev.target.closest('.ms'); if (box) msLabel(box); });
+// 點多選框外面就收起來
+document.addEventListener('click', (ev) => document.querySelectorAll('details.ms[open]').forEach((d) => { if (!d.contains(ev.target)) d.open = false; }));
+
 function buildFilters() {
   const out = {};
   fields.forEach((f, i) => {
     const id = `f${i}`, c = {};
-    if (f.type === 'enum' || f.type === 'tags') c.eq = $(id).value;
+    if (f.type === 'enum' || f.type === 'tags') c.eq = msValues(id).length ? msValues(id) : '';
     else if (f.type === 'date' || f.type === 'number') { c.min = $(`${id}_min`).value; c.max = $(`${id}_max`).value; }
     else c.like = $(id).value;
     if (Object.values(c).some((v) => v !== '')) out[f.key] = c;
@@ -409,7 +420,12 @@ async function refreshAll() {
 
 $('site').onchange = refreshAll;
 $('apply').onclick = () => { state.page = 1; loadEvents(); };
-$('reset').onclick = () => { document.querySelectorAll('aside input, aside select:not(#site)').forEach((el) => (el.value = '')); state.page = 1; loadEvents(); };
+$('reset').onclick = () => {
+  document.querySelectorAll('aside input:not([type=checkbox]), aside select:not(#site)').forEach((el) => (el.value = ''));
+  document.querySelectorAll('aside .ms input:checked').forEach((el) => (el.checked = false));
+  document.querySelectorAll('aside details.ms').forEach(msLabel);
+  state.page = 1; loadEvents();
+};
 $('q').onkeydown = (ev) => { if (ev.key === 'Enter') $('apply').click(); };
 $('tbl').onclick = (ev) => {
   const a = ev.target.closest('a[data-id], button.hist'); if (a) { ev.preventDefault(); showEvent(a.dataset.id); return; }
