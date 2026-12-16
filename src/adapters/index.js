@@ -1,5 +1,6 @@
 import beclass from './beclass.js';
 import ithelp from './ithelp.js';
+import { createAccupassAdapter } from './accupass.js';
 import { createGenericAdapter } from './generic.js';
 import { createMail104Adapter } from './mail104.js';
 import { readSitesFile } from '../core/sites-file.js';
@@ -36,7 +37,8 @@ export function loadSites(config) {
     if (!cfg?.id || reserved.has(cfg.id)) continue;
     try {
       sites.push({
-        adapter: createGenericAdapter(cfg),
+        // ACCUPASS 讀官方網站地圖（首頁只有 18 個精選），見 accupass.js
+        adapter: cfg.id === 'accupass-com' ? createAccupassAdapter(cfg) : createGenericAdapter(cfg),
         custom: true,
         config: cfg,
         enabled: cfg.enabled !== false,

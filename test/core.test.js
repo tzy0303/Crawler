@@ -745,3 +745,24 @@ test('通用網站：詳細頁有 JSON-LD 活動資料就只用它，側欄推�
   const plain = '<html><body><main><p>這是一段夠長的活動介紹文字，這是一段夠長的活動介紹文字，這是一段夠長的活動介紹文字</p><p>費用：500 元</p></main></body></html>';
   assert.equal(a.parseDetail(plain).fields['費用'], '500 元');
 });
+
+test('ACCUPASS：讀網站地圖最近幾天新建的活動，用活動頁資料，只留北部', async () => {
+  const { createAccupassAdapter, parseSitemap, sinceStamp } = await import('../src/adapters/accupass.js');
+  const xml = `<urlset><url><loc><![CDATA[https://www.accupass.com/event/2612151659473174136000]]></loc><lastmod>2026-12-15</lastmod></url>
+    <url><loc><![CDATA[https://www.accupass.com/event/2612141200000000000001]]></loc></url>
+    <url><loc><![CDATA[https://www.accupass.com/event/2611011200000000000002]]></loc></url>
+    <url><loc><![CDATA[https://www.accupass.com/go/readbooks]]></loc></url></urlset>`;
+  assert.deepEqual(parseSitemap(xml).map((e) => e.created), ['261215', '261214', '261101']);
+  const now = Date.parse('2026-12-16T10:00:00+08:00');
+  assert.equal(sinceStamp(3, now), '261213');
+  const page = (title, city) => `<html><head><meta property="og:title" content="${title} | ACCUPASS 活動通">
+    <script type="application/ld+json">${JSON.stringify({ '@type': 'Event', startDate: '2026-12-20', location: { name: '場地', address: `${city}某路1號` } })}</script></head><body></body></html>`;
+  const pages = { '2612151659473174136000': page('台北講座', '臺北市大安區'), '2612141200000000000001': page('台南市集', '臺南市中西區') };
+  const fetched = [];
+  const a = createAccupassAdapter({ id: 'accupass-com', name: 'ACCUPASS', listUrl: 'https://www.accupass.com/' });
+  const items = await a.collect({ now, sinceDays: 3, fetchSitemap: async () => xml,
+    fetch: async (u) => { fetched.push(u); return pages[u.match(/\d+$/)[0]]; } });
+  assert.equal(fetched.length, 2); // 11/01 建立的太舊，不讀
+  assert.deepEqual(items.map((x) => [x.name, x.sourceId, x.fields['日期']]),
+    [['台北講座', 'www.accupass.com/event/2612151659473174136000', '2026-12-20']]); // 臺南不是北部
+});
