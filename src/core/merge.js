@@ -8,6 +8,14 @@ import { openDb, tx } from './store.js';
  */
 export function mergeSitesFrom(db, srcFile, log = console.log) {
   const src = openDb(srcFile);
+  try {
+    return copySites(db, src, log);
+  } finally {
+    src.close(); // 失敗時也要關，否則暫存檔刪不掉（Windows 會鎖住開著的檔案）
+  }
+}
+
+function copySites(db, src, log) {
   const ids = src.prepare('SELECT DISTINCT site_id FROM events UNION SELECT DISTINCT site_id FROM crawl_runs').all().map((r) => r.site_id);
   tx(db, () => {
     for (const siteId of ids) {
@@ -53,6 +61,5 @@ export function mergeSitesFrom(db, srcFile, log = console.log) {
       log(`[合併] ${siteId}：${eventMap.size} 筆`);
     }
   });
-  src.close();
   return ids;
 }

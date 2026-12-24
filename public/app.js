@@ -107,7 +107,8 @@ $('logoutBtn').onclick = async () => {
 
 // 讓 sql.js 跟 node:sqlite 一樣用 prepare(sql).get/all
 const wrapDb = { prepare: (sql) => ({
-  all(...args) { const st = sqlDb.prepare(sql); st.bind(args); const out = []; while (st.step()) out.push(st.getAsObject()); st.free(); return out; },
+  // st.free() 放在 finally：查詢出錯時也要釋放，否則 sql.js（WebAssembly）的記憶體會一直累積
+  all(...args) { const st = sqlDb.prepare(sql); try { st.bind(args); const out = []; while (st.step()) out.push(st.getAsObject()); return out; } finally { st.free(); } },
   get(...args) { return this.all(...args)[0]; },
 }) };
 
@@ -565,7 +566,11 @@ $('sf_save').onclick = async () => {
 $('siteTbl').onclick = async (ev) => {
   const b = ev.target.closest('button');
   const t = ev.target.closest('input[data-toggle]');
-  if (t) { await post(`/api/site-configs/${t.dataset.toggle}`, { enabled: t.checked }, 'PUT'); await loadSites(); return; }
+  if (t) {
+    try { await post(`/api/site-configs/${t.dataset.toggle}`, { enabled: t.checked }, 'PUT'); await loadSites(); }
+    catch (e) { t.checked = !t.checked; $('sf_msg').innerHTML = `<span class="err">${esc(errMsg(e))}</span>`; } // 沒存成功就把勾勾改回去
+    return;
+  }
   if (!b) return;
   if (b.dataset.crawl) { startCrawl(b.dataset.crawl); b.textContent = '抓取中…'; b.disabled = true; }
   if (b.dataset.edit) {

@@ -8,8 +8,17 @@ import { openDb, tx } from './core/store.js';
 
 const db = openDb(config.dbFile);
 
-// 一次性修正（只執行一次，記在 migrations 資料表）
+// 一次性修正（只執行一次，記在 migrations 資料表）。
+// 新增修正：在 MIGRATIONS 最後加一項，id 用「日期-說明」，不要改或刪已經有的 id（資料庫靠 id 記得跑過了沒）。
 db.exec('CREATE TABLE IF NOT EXISTS migrations (id TEXT PRIMARY KEY, ran_at TEXT NOT NULL)');
+
+/** 清掉某個網站的全部資料（活動、修改紀錄、欄位統計）：下次抓取當作第一次，重新建立 */
+function resetSite(siteId) {
+  db.prepare('DELETE FROM event_history WHERE event_id IN (SELECT id FROM events WHERE site_id = ?)').run(siteId);
+  db.prepare('DELETE FROM events WHERE site_id = ?').run(siteId);
+  db.prepare('DELETE FROM site_fields WHERE site_id = ?').run(siteId);
+}
+
 const MIGRATIONS = {
   // 104 通知信解析改版（欄位改名、去掉信件雜訊）造成的假「更新」：清掉修改紀錄，最新更新回到首次出現
   '2026-11-02-mail104-reparse': () => {
@@ -17,11 +26,7 @@ const MIGRATIONS = {
     db.prepare("UPDATE events SET updated_at = created_at, updated_run = created_run WHERE site_id = 'mail104'").run();
   },
   // 配對日報的公司、地點之前沒抓到，名稱少了「｜公司」：清掉 104 的資料，下次當作首次抓取，重讀最近 30 天的信
-  '2026-11-03-mail104-company': () => {
-    db.prepare("DELETE FROM event_history WHERE event_id IN (SELECT id FROM events WHERE site_id = 'mail104')").run();
-    db.prepare("DELETE FROM events WHERE site_id = 'mail104'").run();
-    db.prepare("DELETE FROM site_fields WHERE site_id = 'mail104'").run();
-  },
+  '2026-11-03-mail104-company': () => resetSite('mail104'),
   // 標題含「儲存」等字被當成按鈕，改拿「我要應徵」當標題：刪掉，下次讀信時用正確標題重新建立
   '2026-11-05-mail104-apply-button': () => {
     const bad = "SELECT id FROM events WHERE site_id = 'mail104' AND (name GLOB '我要應徵*' OR name GLOB '立即應徵*' OR name GLOB '應徵*')";
@@ -35,7 +40,6 @@ const MIGRATIONS = {
         CASE json_extract(fields_json, '$.類型') WHEN '企業邀請' THEN '企業' ELSE '系統' END)
       WHERE site_id = 'mail104' AND json_extract(fields_json, '$.類型') IS NOT NULL`).run();
   },
-  // 104 改成「同公司同名稱，每收到一封信就算一次更新」：清掉 104 的資料，下次當作首次抓取，從第一封信（最近 90 天）依序重算
   // ACCUPASS：之前把頁面側欄推薦、客服資訊的「標籤：值」也當成欄位。只留活動資料（JSON-LD）的欄位，
   // 修改紀錄裡這些雜項的變動也拿掉（只剩雜項的整筆刪掉），最新更新時間跟著重算
   '2026-12-02-accupass-clean-fields': () => {
@@ -57,17 +61,10 @@ const MIGRATIONS = {
     }
     db.prepare("DELETE FROM site_fields WHERE site_id = 'accupass-com'").run();
   },
-  '2026-12-02-mail104-recount-daily': () => {
-    // 同一天收到好幾封只算一次：再清一次，從第一封信重算（上一版是每封都算）
-    db.prepare("DELETE FROM event_history WHERE event_id IN (SELECT id FROM events WHERE site_id = 'mail104')").run();
-    db.prepare("DELETE FROM events WHERE site_id = 'mail104'").run();
-    db.prepare("DELETE FROM site_fields WHERE site_id = 'mail104'").run();
-  },
-  '2026-12-02-mail104-recount': () => {
-    db.prepare("DELETE FROM event_history WHERE event_id IN (SELECT id FROM events WHERE site_id = 'mail104')").run();
-    db.prepare("DELETE FROM events WHERE site_id = 'mail104'").run();
-    db.prepare("DELETE FROM site_fields WHERE site_id = 'mail104'").run();
-  },
+  // 同一天收到好幾封只算一次：再清一次，從第一封信重算（上一版是每封都算）
+  '2026-12-02-mail104-recount-daily': () => resetSite('mail104'),
+  // 104 改成「同公司同名稱，每收到一封信就算一次更新」：清掉 104 的資料，下次當作首次抓取，從第一封信（最近 90 天）依序重算
+  '2026-12-02-mail104-recount': () => resetSite('mail104'),
 };
 for (const [id, run] of Object.entries(MIGRATIONS)) {
   if (db.prepare('SELECT 1 FROM migrations WHERE id = ?').get(id)) continue;

@@ -766,3 +766,57 @@ test('ACCUPASS：讀網站地圖最近幾天新建的活動，用活動頁資料
   assert.deepEqual(items.map((x) => [x.name, x.sourceId, x.fields['日期']]),
     [['台北講座', 'www.accupass.com/event/2612151659473174136000', '2026-12-20']]); // 臺南不是北部
 });
+
+test('日誌：只刪 12 個月以前的月日誌，其他檔案不動', async () => {
+  const { pruneLogs } = await import('../src/config.js');
+  const { mkdtempSync, readdirSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'logs-'));
+  try {
+    for (const f of ['2025-11.log', '2025-12.log', '2026-01.log', '2026-12.log', 'notes.txt', '2025-01.log.bak']) writeFileSync(join(dir, f), '');
+    assert.deepEqual(pruneLogs(dir, '2026-12').sort(), ['2025-11.log', '2025-12.log']);
+    assert.deepEqual(readdirSync(dir).sort(), ['2025-01.log.bak', '2026-01.log', '2026-12.log', 'notes.txt']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('台灣時間：和 toLocaleString(Asia/Taipei) 相同', async () => {
+  const { taipeiTime, taipeiDate } = await import('../src/shared/time.js');
+  for (const ms of [0, Date.UTC(2026, 11, 31, 16, 0, 0), Date.UTC(2026, 1, 28, 15, 59, 59), Date.now()]) {
+    assert.equal(taipeiTime(ms), new Date(ms).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }));
+  }
+  assert.equal(taipeiDate(1, Date.UTC(2026, 0, 1, 0, 0, 0)), '2025-12-31'); // 台灣 1/1 08:00 的前一天
+});
+
+test('依網站欄位排序：欄位名稱用參數傳入（名稱帶引號也正常），沒有值的排最後', async () => {
+  const { queryEvents } = await import('../src/shared/query.js');
+  const db = openDb(':memory:');
+  const key = "講者's 等級";
+  for (const [name, v] of [['甲', 3], ['乙', 1], ['丙', null], ['丁', 2]]) {
+    upsertEvent(db, 's', { name, fields: v == null ? { 其他: 'x' } : { [key]: v, 其他: 'x' } });
+  }
+  upsertEvent(db, 's', { name: '戊', fields: { [key]: 5 } });
+  recomputeSiteFields(db, 's');
+  const names = (dir) => queryEvents(db, new URLSearchParams({ site: 's', sort: `f:${key}`, dir })).rows.map((r) => r.name);
+  assert.deepEqual(names('asc'), ['乙', '丁', '甲', '戊', '丙']);
+  assert.deepEqual(names('desc'), ['戊', '甲', '丁', '乙', '丙']);
+});
+
+test('用標題找同一筆時有用到索引（不會每新增一筆就掃過整個網站）', () => {
+  const db = openDb(':memory:');
+  const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT id FROM events
+    WHERE site_id = ? AND json_extract(match_key, '$[1]') = ?`).all('s', 't').map((r) => r.detail).join('\n');
+  assert.match(plan, /idx_events_match_title/);
+});
+
+test('SSRF：IPv6 裡藏著內部 IPv4 的網址也要擋（Node 會把 [::ffff:127.0.0.1] 改寫成 [::ffff:7f00:1]）', async () => {
+  const { assertPublicUrl, isPrivateAddress } = await import('../src/core/fetcher.js');
+  for (const u of ['http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/latest/meta-data/', 'http://[64:ff9b::a9fe:a9fe]/',
+    'http://[::ffff:10.0.0.1]/', 'http://[fec0::1]/', 'http://[::7f00:1]/']) {
+    await assert.rejects(assertPublicUrl(new URL(u)), /內部網路/, u);
+  }
+  for (const ip of ['::ffff:7f00:1', '64:ff9b:1::5', 'fd12:3456::1', 'fe80::1%eth0', 'zz::1']) assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ['2001:4860:4860::8888', '::ffff:808:808', '64:ff9b::808:808', '2404:6800:4012::200e']) assert.equal(isPrivateAddress(ip), false, ip);
+});

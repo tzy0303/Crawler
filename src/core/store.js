@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { matchKey } from './differ.js';
+import { taipeiTime } from '../shared/time.js';
 
 // 同一筆活動：網站 ID（source_id）相同，或「公司＋名稱＋日期」（match_key）相同（網站重開會換 ID）。
 // 名稱不設 UNIQUE（同名不同場次可以並存）
@@ -68,7 +69,7 @@ CREATE TABLE IF NOT EXISTS crawl_runs (
 `;
 
 /** 台灣時間 "YYYY-MM-DD HH:mm:ss"（字串可直接排序/比較） */
-export const now = () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' });
+export const now = () => taipeiTime();
 
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -123,6 +124,9 @@ function migrateMatchKey(db) {
   const hasCol = db.prepare('PRAGMA table_info(events)').all().some((c) => c.name === 'match_key');
   if (!hasCol) db.exec('ALTER TABLE events ADD COLUMN match_key TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS idx_events_match ON events (site_id, match_key)');
+  // differ.js 的 findExisting 用「標題」找同一筆：運算式要和那裡的查詢一模一樣，SQLite 才會用這個索引
+  // （沒有這個索引時，每新增一筆都要掃過該網站全部資料）
+  db.exec("CREATE INDEX IF NOT EXISTS idx_events_match_title ON events (site_id, json_extract(match_key, '$[1]'))");
   const outdated = db.prepare('PRAGMA user_version').get().user_version < MATCH_KEY_VERSION;
   const rows = db.prepare(`SELECT id, name, fields_json FROM events ${outdated ? '' : 'WHERE match_key IS NULL'}`).all();
   const setKey = db.prepare('UPDATE events SET match_key = ? WHERE id = ?');
@@ -161,6 +165,19 @@ function mergeRows(db, rows) {
        updated_at = ?, last_seen_at = ?, updated_run = ? WHERE id = ?`,
   ).run(latest.name, latest.name_key, latest.match_key ?? null, latest.source_id ?? keep.source_id, latest.url, latest.fields_json, latest.description, latest.content_hash,
     updatedAt, maxOf('last_seen_at'), latest.updated_run ?? latest.created_run, keep.id);
+}
+
+/**
+ * 準備好的 SQL 依資料庫快取起來重複使用（同一段 SQL 不用每次重新解析）。
+ * 只給「每筆資料都會跑」的熱路徑用，例如 differ.js 的 upsertEvent。
+ */
+const statementCache = new WeakMap();
+export function stmt(db, sql) {
+  let cache = statementCache.get(db);
+  if (!cache) statementCache.set(db, (cache = new Map()));
+  let s = cache.get(sql);
+  if (!s) cache.set(sql, (s = db.prepare(sql)));
+  return s;
 }
 
 export function tx(db, fn) {

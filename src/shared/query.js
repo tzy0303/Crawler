@@ -1,5 +1,6 @@
 // 查詢邏輯：伺服器（node:sqlite）和雲端靜態網頁（瀏覽器 sql.js）共用。
 // db 只需要 prepare(sql).get(...args) / .all(...args)。
+import { taipeiDate } from './time.js';
 
 export function getSiteFields(db, siteId, { all = false } = {}) {
   return db
@@ -89,15 +90,17 @@ export function queryEvents(db, p) {
   const sortCols = { created: 'e.created_at', updated: 'e.updated_at', name: 'e.name', seen: 'e.last_seen_at' };
   const sortKey = p.get('sort') ?? '';
   let order = `${sortCols[sortKey] ?? 'e.created_at'} ${dir}`;
+  const orderArgs = []; // 排序用到的參數（欄位名稱來自爬到的網頁，一律用參數傳，不拼進 SQL）
   if (sortKey === 'history') {
     // 歷史時間點：更新次數，同次數時最近更新的優先
     order = `(SELECT COUNT(*) FROM event_history h WHERE h.event_id = e.id) ${dir}, e.updated_at ${dir}`;
   } else if (sortKey.startsWith('f:') && known.has(sortKey.slice(2))) {
     // 網站欄位（活動日期、地區…）：欄位名稱來自白名單；沒有值的永遠排最後
     const f = known.get(sortKey.slice(2));
-    const path = `'$."${f.key.replace(/["']/g, '')}"'`;
-    const expr = f.type === 'number' ? `CAST(json_extract(e.fields_json, ${path}) AS REAL)` : `json_extract(e.fields_json, ${path})`;
+    const path = `$."${f.key.replace(/"/g, '')}"`;
+    const expr = f.type === 'number' ? 'CAST(json_extract(e.fields_json, ?) AS REAL)' : 'json_extract(e.fields_json, ?)';
     order = `(${expr} IS NULL OR ${expr} = ''), ${expr} ${dir}`;
+    orderArgs.push(path, path, path);
   }
   // size=all：下載用，取全部
   const size = p.get('size') === 'all' ? 100000 : Math.min(Math.max(Number(p.get('size')) || 50, 1), 500);
@@ -111,7 +114,7 @@ export function queryEvents(db, p) {
                 (SELECT changed_at FROM event_history h WHERE h.event_id = e.id ORDER BY h.changed_at)) AS history_json
        FROM events e WHERE ${w} ORDER BY ${order}, e.id DESC LIMIT ? OFFSET ?`,
     )
-    .all(...args, size, (page - 1) * size)
+    .all(...args, ...orderArgs, size, (page - 1) * size)
     .map(({ fields_json, history_json, ...r }) => withTimes({ ...r, fields: JSON.parse(fields_json) }, JSON.parse(history_json ?? '[]')));
   return { total, page, size, rows };
 }
@@ -153,7 +156,7 @@ export function siteStats(db, siteId) {
 
 /** 頂端統計：總筆數、今天新增、今天更新、近 7 天新增（台灣時間） */
 export function siteSummary(db, siteId) {
-  const day = (offset = 0) => new Date(Date.now() - offset * 86400_000).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).slice(0, 10);
+  const day = taipeiDate;
   const n = (sql, ...args) => db.prepare(sql).get(siteId, ...args)?.n ?? 0;
   return {
     total: n('SELECT COUNT(*) AS n FROM events WHERE site_id = ?'),

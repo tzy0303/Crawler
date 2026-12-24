@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { toLines } from '../core/extract.js';
+import { taipeiTime } from '../shared/time.js';
 
 /**
  * 104 職缺通知信：不爬 104 網站，只讀使用者信箱裡 104 寄來的「職缺通知」信，
@@ -108,7 +109,8 @@ export function parseJobMail(html, { date = null, subject = '' } = {}) {
     jobs.get(id).push(a);
   });
 
-  const mailAt = date ? new Date(date).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }) : null; // 收信時間（台灣）
+  const mailMs = date ? new Date(date).getTime() : NaN;
+  const mailAt = Number.isFinite(mailMs) ? taipeiTime(mailMs) : null; // 收信時間（台灣）；信件沒有日期或日期壞掉 → 不記
   const mailDate = mailAt?.slice(0, 10) ?? null;
   const items = [];
   for (const [id, anchors] of jobs) {
@@ -174,6 +176,15 @@ export function parseJobMail(html, { date = null, subject = '' } = {}) {
   return items;
 }
 
+/**
+ * 一封信（mailparser 解析後）→ { date, items }：讀到就先解析成職缺，只留結果，
+ * 不把每封信的完整 HTML 都放在記憶體裡（第一次抓取會讀最近 90 天的信）
+ */
+function mailEntry(parsed) {
+  const html = parsed.html || parsed.textAsHtml || '';
+  return { date: parsed.date, items: parseJobMail(html, { date: parsed.date, subject: parsed.subject }) };
+}
+
 async function fetchMails(env, { days, log }) {
   const client = new ImapFlow({
     host: env.IMAP_HOST || 'imap.gmail.com',
@@ -203,8 +214,7 @@ async function fetchMails(env, { days, log }) {
       const mails = [];
       if (uids.length) {
         for await (const msg of client.fetch(uids, { source: true }, { uid: true })) {
-          const parsed = await simpleParser(msg.source);
-          mails.push({ html: parsed.html || parsed.textAsHtml || '', date: parsed.date, subject: parsed.subject });
+          mails.push(mailEntry(await simpleParser(msg.source)));
         }
       }
       return mails;
@@ -224,7 +234,7 @@ async function readMailDir(dir, log) {
   for (const f of files) {
     const parsed = await simpleParser(readFileSync(join(dir, f)));
     if (!/104\.com\.tw/i.test(parsed.from?.text ?? '') && !JOB_RE.test(parsed.html || parsed.text || '')) continue;
-    mails.push({ html: parsed.html || parsed.textAsHtml || '', date: parsed.date, subject: parsed.subject });
+    mails.push(mailEntry(parsed));
   }
   log?.(`[mail104] ${dir}：${files.length} 個 .eml，其中 ${mails.length} 封是 104 的信`);
   return mails;
@@ -258,7 +268,7 @@ export function createMail104Adapter(env = process.env, { mailDir = env.MAIL_DIR
       ];
       mails.sort((a, b) => new Date(a.date) - new Date(b.date));
       // 每封信的每個職缺都送出（舊到新），同一個職缺出現在幾封信就算幾次；重複讀到的由 sequence 判斷略過
-      return mails.flatMap((m) => parseJobMail(m.html, m));
+      return mails.flatMap((m) => m.items);
     },
   };
 }

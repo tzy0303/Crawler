@@ -11,7 +11,33 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let lastRequestAt = 0;
 
 /**
- * 內部網路、本機、雲端主機資訊服務等位址：爬蟲不能連（避免被當成跳板探測內網，SSRF）
+ * IPv6 位址 → 8 個 16 位元數字；格式不對回傳 null。
+ * 也接受結尾是 IPv4 的寫法（::ffff:127.0.0.1）。
+ */
+function expandIPv6(ip) {
+  let s = ip.toLowerCase().replace(/%.*$/, ''); // 去掉 %eth0 之類的介面名稱
+  const dotted = s.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (dotted) {
+    const [a, b, c, d] = dotted.slice(2).map(Number);
+    s = `${dotted[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const part = (x) => (x ? x.split(':') : []);
+  const head = part(halves[0]);
+  const tail = halves.length === 2 ? part(halves[1]) : [];
+  const fill = 8 - head.length - tail.length;
+  if (halves.length === 1 ? fill !== 0 : fill < 1) return null;
+  const groups = [...head, ...Array(halves.length === 2 ? fill : 0).fill('0'), ...tail].map((g) => parseInt(g, 16));
+  return groups.every((g) => g >= 0 && g <= 0xffff) ? groups : null;
+}
+
+const v4FromGroups = (hi, lo) => `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+
+/**
+ * 內部網路、本機、雲端主機資訊服務等位址：爬蟲不能連（避免被當成跳板探測內網，SSRF）。
+ * IPv6 裡藏著 IPv4 的寫法也要擋：Node 會把網址裡的 [::ffff:127.0.0.1] 改寫成 [::ffff:7f00:1]，
+ * 只認點分格式的話這類位址會被放行。
  */
 export function isPrivateAddress(ip) {
   const v4 = ip.match(/^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/i);
@@ -26,8 +52,19 @@ export function isPrivateAddress(ip) {
       || (a === 198 && (b === 18 || b === 19))
       || ip.endsWith('168.63.129.16'); // Azure 主機服務（GitHub Actions 跑在 Azure）
   }
-  const v6 = ip.toLowerCase();
-  return v6 === '::' || v6 === '::1' || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || /^ff/.test(v6);
+  const g = expandIPv6(ip);
+  if (!g) return true; // 看不懂的位址一律不連
+  // ::ffff:a.b.c.d（IPv4 對應）、::a.b.c.d（舊式 IPv4 相容，也涵蓋 :: 和 ::1）：用 IPv4 的規則判斷
+  if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0xffff || g[5] === 0)) return isPrivateAddress(v4FromGroups(g[6], g[7]));
+  // 64:ff9b::a.b.c.d（NAT64 轉 IPv4）：一樣看裡面的 IPv4；64:ff9b:1::/48 是內部專用的 NAT64
+  if (g[0] === 0x64 && g[1] === 0xff9b) {
+    if (g[2] === 1) return true;
+    if (g.slice(2, 6).every((x) => x === 0)) return isPrivateAddress(v4FromGroups(g[6], g[7]));
+  }
+  return (g[0] & 0xfe00) === 0xfc00 // fc00::/7 私有
+    || (g[0] & 0xffc0) === 0xfe80 // fe80::/10 link-local
+    || (g[0] & 0xffc0) === 0xfec0 // fec0::/10 舊式 site-local
+    || (g[0] & 0xff00) === 0xff00; // ff00::/8 多播
 }
 
 export async function assertPublicUrl(url) {

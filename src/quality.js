@@ -4,12 +4,12 @@
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
 import { openDb } from './core/store.js';
+import { taipeiTime } from './shared/time.js';
 
 const RECENT_HOURS = 20; // 「最近」= 這一輪抓取看到的（每天跑一次）
 const MIN_ROWS = 10; // 筆數太少不判斷，避免誤報
 const MIN_OLD_COVERAGE = 0.6; // 以前至少 60% 有填的欄位才檢查
 
-const taipei = (ms) => new Date(ms).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' });
 const pct = (x) => `${Math.round(x * 100)}%`;
 
 function coverage(rows) {
@@ -24,7 +24,7 @@ function coverage(rows) {
 
 /** @returns {string[]} 問題描述（不含活動或職缺名稱，可以放進公開的 Issue） */
 export function checkQuality(db, { now = Date.now() } = {}) {
-  const since = taipei(now - RECENT_HOURS * 3600_000);
+  const since = taipeiTime(now - RECENT_HOURS * 3600_000);
   const problems = [];
   for (const { site_id: site } of db.prepare('SELECT DISTINCT site_id FROM events').all()) {
     const recent = db.prepare('SELECT fields_json FROM events WHERE site_id = ? AND last_seen_at >= ?').all(site, since);

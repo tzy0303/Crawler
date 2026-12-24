@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { addDerivedFields } from '../core/extract.js';
 import { fetchHtml } from '../core/fetcher.js';
+import { taipeiTime } from '../shared/time.js';
 import { createGenericAdapter, urlSourceId } from './generic.js';
 
 /**
@@ -22,7 +23,7 @@ export function parseSitemap(xml) {
 
 /** 台灣時間 n 天前的 yyMMdd */
 export function sinceStamp(days, now = Date.now()) {
-  return new Date(now - days * 86400_000).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).slice(2, 10).replaceAll('-', '');
+  return taipeiTime(now - days * 86400_000).slice(2, 10).replaceAll('-', '');
 }
 
 export function pageTitle(html) {

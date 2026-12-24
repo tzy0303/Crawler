@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeName } from './extract.js';
-import { now } from './store.js';
+import { now, stmt } from './store.js';
 
 /** 只用穩定欄位算雜湊；volatile（剩餘天數、尚餘名額…）每天都變，不算修改 */
 export function contentHash(fields, description, volatile = []) {
@@ -52,11 +52,11 @@ export function matchKey(name, fields = {}, owner = null) {
  */
 function findExisting(db, siteId, sourceId, key, partial) {
   if (sourceId) {
-    const byId = db.prepare(`SELECT ${EXISTING_COLS} FROM events WHERE site_id = ? AND source_id = ?`).get(siteId, sourceId);
+    const byId = stmt(db, `SELECT ${EXISTING_COLS} FROM events WHERE site_id = ? AND source_id = ?`).get(siteId, sourceId);
     if (byId) return byId;
   }
   const [company, core] = JSON.parse(key);
-  return db.prepare(
+  return stmt(db,
     `SELECT ${EXISTING_COLS} FROM events
      WHERE site_id = ? AND json_extract(match_key, '$[1]') = ?
        AND (json_extract(match_key, '$[0]') IN (?, '') OR (? AND ? = ''))
@@ -98,7 +98,7 @@ export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], parti
   if (at) {
     const old = existing ? JSON.parse(existing.fields_json) : null;
     if (old?.[sequence.at] && old[sequence.at] >= at) {
-      db.prepare('UPDATE events SET last_seen_at = ? WHERE id = ?').run(ts, existing.id);
+      stmt(db, 'UPDATE events SET last_seen_at = ? WHERE id = ?').run(ts, existing.id);
       return 'same';
     }
     ev = { ...ev, fields: { ...ev.fields, [sequence.count]: old ? (Number(old[sequence.count]) || 1) + 1 : 1 } };
@@ -109,7 +109,7 @@ export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], parti
   const fieldsJson = JSON.stringify(ev.fields);
 
   if (!existing) {
-    const { lastInsertRowid } = db.prepare(
+    const { lastInsertRowid } = stmt(db,
       `INSERT INTO events (site_id, name, name_key, match_key, url, source_id, fields_json, description, content_hash,
                            created_at, updated_at, last_seen_at, created_run, updated_run)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -125,14 +125,14 @@ export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], parti
 
   // partial：資料來源欄位不完整（例如 RSS），已存在的只記「有看到」，不判斷修改（重開的話換成新 ID、新網址）
   if (partial) {
-    db.prepare('UPDATE events SET source_id = ?, url = CASE WHEN ? THEN ? ELSE url END, last_seen_at = ? WHERE id = ?')
+    stmt(db, 'UPDATE events SET source_id = ?, url = CASE WHEN ? THEN ? ELSE url END, last_seen_at = ? WHERE id = ?')
       .run(keepId, reopened ? 1 : 0, ev.url ?? null, ts, existing.id);
     return 'same';
   }
 
   const renamed = existing.name_key !== nameKey;
   if (existing.content_hash === hash && !renamed) {
-    db.prepare('UPDATE events SET fields_json = ?, match_key = ?, url = ?, source_id = ?, last_seen_at = ? WHERE id = ?').run(
+    stmt(db, 'UPDATE events SET fields_json = ?, match_key = ?, url = ?, source_id = ?, last_seen_at = ? WHERE id = ?').run(
       fieldsJson, storeKey, ev.url ?? null, keepId, ts, existing.id);
     return 'same';
   }
@@ -144,16 +144,16 @@ export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], parti
   }
   // 只是多了欄位（∅ → 有值，通常是抓取程式改版多抓到東西）：靜默補上，不算更新（sequence 的新信一律算）
   if (!at && Object.values(changes).every((c) => c.from === null)) {
-    db.prepare('UPDATE events SET fields_json = ?, match_key = ?, description = ?, content_hash = ?, url = ?, source_id = ?, last_seen_at = ? WHERE id = ?')
+    stmt(db, 'UPDATE events SET fields_json = ?, match_key = ?, description = ?, content_hash = ?, url = ?, source_id = ?, last_seen_at = ? WHERE id = ?')
       .run(fieldsJson, storeKey, ev.description ?? null, hash, ev.url ?? null, keepId, ts, existing.id);
     return 'same';
   }
-  db.prepare(
+  stmt(db,
     `UPDATE events SET name = ?, name_key = ?, match_key = ?, fields_json = ?, description = ?, content_hash = ?, url = ?, source_id = ?,
                        updated_at = ?, last_seen_at = ?, updated_run = ?
      WHERE id = ?`,
   ).run(ev.name, nameKey, storeKey, fieldsJson, ev.description ?? null, hash, ev.url ?? null, keepId, ts, ts, runId, existing.id);
-  db.prepare('INSERT INTO event_history (event_id, run_id, changed_at, changes_json) VALUES (?, ?, ?, ?)').run(
+  stmt(db, 'INSERT INTO event_history (event_id, run_id, changed_at, changes_json) VALUES (?, ?, ?, ?)').run(
     existing.id, runId, ts, JSON.stringify(changes));
   return 'updated';
 }
