@@ -2,6 +2,35 @@
 
 這份文件說明程式怎麼組成、資料怎麼流動、每個檔案負責什麼。要動手修改時，搭配 [DEVELOPMENT.md](DEVELOPMENT.md) 一起看。
 
+## 技術
+
+| 項目 | 用什麼（版本） | 為什麼 |
+|---|---|---|
+| 語言 | JavaScript（ES 模組） | 爬蟲、網頁、資料庫查詢用同一種語言；`src/shared/` 的查詢程式 Node 和瀏覽器共用 |
+| 執行環境 | Node.js ≥ 22.13（GitHub Actions 用 24） | 用內建的 `node:sqlite`，不用另外裝資料庫 |
+| 資料庫 | SQLite（Node：`node:sqlite`；瀏覽器：sql.js 1.10.3） | 一個檔案就是整個資料庫，可以加密放在 GitHub；瀏覽器下載後直接查 |
+| 加密 | WebCrypto：AES-256-GCM + PBKDF2（60 萬次） | Node 和瀏覽器都有，不用額外套件；只有知道網站密碼的人看得到資料 |
+| cheerio 1.2.0 | 解析 HTML | 讀列表頁、詳細頁、104 信件內容 |
+| imapflow 2.10.0、mailparser 3.14.1 | 讀信箱、解析信件 | 104 職缺通知信 |
+| playwright-core 1.65.1 | 用 Chrome 開網頁 | 要等 JavaScript 跑完才有內容的網站（ACCUPASS）；用電腦上已裝的 Chrome |
+| GitHub Actions、GitHub Pages | 每日抓取、放網頁 | 免費，不需要一直開著的伺服器 |
+
+## 資料夾
+
+| 資料夾 | 放什麼 |
+|---|---|
+| `src/` | 入口指令（抓取、修正、匯出、加密、家裡電腦同步） |
+| `src/core/` | 核心：抓取流程、連線、判斷新增修改、資料庫 |
+| `src/adapters/` | 各網站的抓取與解析規則 |
+| `src/shared/` | Node 和瀏覽器共用（查詢、加解密、台灣時間），不能用 `node:` 模組 |
+| `public/` | 網頁（匯出時複製到 `_site/`） |
+| `scripts/` | 家裡電腦的排程安裝／移除 |
+| `test/` | 測試與測試用的網頁片段 |
+| `mail/` | 手動下載的 104 通知信 .eml（.eml 不進版控） |
+| `.github/workflows/` | 每日抓取 |
+| `data/`（不進版控） | 本機資料庫（`crawler.db`、家裡電腦的 `beclass.db`）、`backups/` 備份、`logs/YYYY-MM.log` 日誌（保留 12 個月） |
+| `_site/`、`_site_test/`（不進版控） | `export.js` 產生的網頁（`.gitignore` 另外列了 `db/`，目前沒有程式用到） |
+
 ## 一、整體流程
 
 ```
@@ -156,6 +185,34 @@ Adapter 介面：
 | `config.json` | 內建網站的開關、頁數；網頁保留天數 |
 | `sites.json` | 網頁上新增的網站（也可以直接編輯）；`id` 是 `accupass-com` 的會用 ACCUPASS 專用 adapter |
 | `.env` | 本機的密碼與權杖（不進 git），範本在 `.env.example` |
+| `.gitignore` | 不進版控：node_modules、data、db、_site、_site_test、.env、mail/*.eml |
+| `package.json` | 套件、指令（`npm test`、`npm run crawl` 等）、Node 版本要求 |
+| `package-lock.json` | 自動產生：鎖定套件的確切版本 |
+
+### 其他
+
+| 檔案 | 用途 |
+|---|---|
+| `scripts/install-beclass-task.ps1` | 在家裡電腦建立每天 06:00 執行 `src/beclass-sync.js` 的工作排程（先檢查 `.env` 有必要設定） |
+| `scripts/uninstall-beclass-task.ps1` | 移除上面的排程 |
+| `scripts/uninstall-runner.ps1` | 移除以前用的 GitHub self-hosted runner（已改用工作排程，只在清理舊電腦時用） |
+| `mail/README.txt` | 說明怎麼把 104 通知信的 .eml 放進 `mail/` |
+| `test/core.test.js` | 全部測試（抓取、判斷、加密、匯出、104 規則、SSRF 等） |
+| `test/fixtures/`（3 個 .html） | 測試資料：BeClass 舊版列表、2026-11 新版列表、詳細頁的真實結構節錄 |
+
+### 文件
+
+| 檔案 | 內容 |
+|---|---|
+| `README.md` | 功能、使用方式、第一次設定 |
+| `ARCHITECTURE.md` | 本文件 |
+| `DEVELOPMENT.md` | 怎麼改、測試、除錯、回復 |
+| `SECURITY.md` | 安全設計、檢查發現、接受的風險 |
+| `PROJECT_AUDIT.md` | 2026-12-25 全面檢查發現的問題 |
+| `TODO.md` | 待辦（P0～P4） |
+| `OPTIMIZATION_LOG.md` | 每項修改：原因、做法、驗證、實測數據 |
+| `WORK_PROGRESS.md` | 2026-12-25 工作進度與 Git 基準 |
+| `PLAN.md` | 早期的規劃（歷史紀錄，和現況不一定相同） |
 
 ## 六、模組依賴方向
 
@@ -169,3 +226,16 @@ Adapter 介面：
 ```
 
 `core/store.js` 和 `core/differ.js` 互相 import（store 用 differ 的 `matchKey` 做升級，differ 用 store 的 `now`、`stmt`）。ES 模組可以這樣做，因為它們只在函式被呼叫時才用到對方，不在載入時用。
+
+## 七、啟動、測試、部署（詳細步驟見 DEVELOPMENT.md）
+
+```bash
+npm install                                # 第一次，或 package.json 改過之後
+npm test                                   # 全部測試（在這台電腦大多時間花在載入套件）
+npm run crawl -- --site ithelp             # 本機抓一個網站，存到 data/crawler.db（會讀 .env）
+node src/export.js _site                   # 產生網頁到 _site/（.env 有 SITE_PASSWORD 就加密）
+```
+
+- **雲端**：推到 `main` 且動到 `src/`、`public/`、`sites.json`、`config.json` 或 workflow 時，GitHub Actions 會自動執行一次抓取並發佈網頁；也可以在 Actions 頁面手動執行。
+- **家裡電腦**：工作排程執行的是本機資料夾裡的程式，存檔或 `git pull` 後，下一次 06:00 就會用新的程式。
+- **回復**：已推的程式用 `git revert`，不要 `push --force`；資料庫用 Actions 的 Artifacts 或 `data/backups/` 的備份（DEVELOPMENT.md 第 8 節）。
