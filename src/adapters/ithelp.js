@@ -12,7 +12,12 @@ function articleLinks(html) {
   const $ = cheerio.load(html);
   const urls = new Set();
   $('a[href*="/articles/"]').each((_, a) => {
-    const href = new URL($(a).attr('href'), BASE).href.split('?')[0];
+    let href;
+    try {
+      href = new URL($(a).attr('href'), BASE).href.split('?')[0];
+    } catch {
+      return; // 格式壞掉的連結略過，不讓整頁失敗
+    }
     if (/\/articles\/\d+$/.test(href)) urls.add(href);
   });
   return [...urls];

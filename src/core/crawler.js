@@ -121,8 +121,13 @@ export async function runCrawl(db, adapter, { maxPages = 30, initialPages = 20, 
     log(`[${adapter.id}] run #${runId} 完成：${stats.pages} 頁、看過 ${stats.seen}、新增 ${stats.newCount}、修改 ${stats.updatedCount}`);
     return { runId, ...stats };
   } catch (err) {
-    recomputeSiteFields(db, adapter.id);
-    finishRun(db, runId, stats, err.message);
+    // 收尾本身出錯時只記錄，往外丟的還是原本的錯誤（才看得出真正的原因）
+    try {
+      recomputeSiteFields(db, adapter.id);
+      finishRun(db, runId, stats, err.message);
+    } catch (cleanupErr) {
+      log(`[${adapter.id}] run #${runId} 收尾失敗：${cleanupErr.message}`);
+    }
     log(`[${adapter.id}] run #${runId} 失敗：${err.message}`);
     throw err;
   }
