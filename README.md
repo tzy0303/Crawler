@@ -96,7 +96,7 @@ BeClass 封鎖雲端主機的 IP，所以由家裡電腦每天抓：Windows 工�
 1. 在 104 存好搜尋條件，並開啟 **email 職缺通知**。
 2. 建議用**專門收 104 信的信箱**。Gmail：開啟兩步驟驗證 → [建立應用程式密碼](https://myaccount.google.com/apppasswords)。
 3. 把信箱和應用程式密碼設成 GitHub Secrets 的 `IMAP_USER`、`IMAP_PASSWORD`（本機測試則填在 `.env`）。
-4. 第一次會讀最近 30 天的信，之後每天讀最近 3 天的信（`config.json` 的 `sites.mail104.initialDays`、`sinceDays`）。
+4. 第一次會讀最近 90 天的信，之後每天讀最近 3 天的信（`config.json` 的 `sites.mail104.initialDays`、`sinceDays`）。
 
 沒設定信箱時，網站清單會顯示「未設定信箱」，排程也會略過。
 
@@ -128,6 +128,8 @@ BeClass 封鎖雲端主機的 IP，所以由家裡電腦每天抓：Windows 工�
 - **可篩選欄位**：出現率 ≥ 30%，而且至少有 2 種不同的值（每筆都一樣的頁尾電話不算）。型別自動判斷：日期 → 區間；數字 → 範圍；多值標籤/值種類少 → 下拉選單；其他 → 關鍵字。
 
 ## 結構
+
+更完整的說明：架構與資料流看 [ARCHITECTURE.md](ARCHITECTURE.md)，怎麼修改、新增功能、除錯看 [DEVELOPMENT.md](DEVELOPMENT.md)，安全設計看 [SECURITY.md](SECURITY.md)。
 
 ```
 src/adapters/    beclass、ithelp、mail104（專用）、generic（網頁新增的網站）、index（內建 + sites.json）
