@@ -820,3 +820,28 @@ test('SSRF：IPv6 裡藏著內部 IPv4 的網址也要擋（Node 會把 [::ffff:
   for (const ip of ['::ffff:7f00:1', '64:ff9b:1::5', 'fd12:3456::1', 'fe80::1%eth0', 'zz::1']) assert.equal(isPrivateAddress(ip), true, ip);
   for (const ip of ['2001:4860:4860::8888', '::ffff:808:808', '64:ff9b::808:808', '2404:6800:4012::200e']) assert.equal(isPrivateAddress(ip), false, ip);
 });
+
+test('匯出資料夾保護：包含專案的資料夾、裝著別的東西的資料夾都不能拿來整個刪掉重建（只判斷，不刪）', async () => {
+  const { unsafeOutputDir } = await import('../src/core/fsutil.js');
+  const { mkdtempSync, mkdirSync: mk, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, dirname } = await import('node:path');
+  const base = mkdtempSync(join(tmpdir(), 'outdir-'));
+  try {
+    const project = join(base, 'project');
+    mk(join(project, 'src'), { recursive: true });
+    writeFileSync(join(project, 'src', 'a.js'), '');
+    assert.match(unsafeOutputDir(project, project), /專案/); // 就是專案本身
+    assert.match(unsafeOutputDir(base, project), /專案/); // 專案的上層
+    assert.match(unsafeOutputDir(dirname(base), project), /專案/);
+    assert.match(unsafeOutputDir(join(project, 'src'), project), /別的東西/); // 專案裡有東西的資料夾
+    assert.equal(unsafeOutputDir(join(project, '_site'), project), null); // 還不存在
+    mk(join(project, '_old'));
+    assert.equal(unsafeOutputDir(join(project, '_old'), project), null); // 空資料夾
+    writeFileSync(join(project, '_old', 'static.json'), '{}');
+    writeFileSync(join(project, '_old', 'index.html'), '');
+    assert.equal(unsafeOutputDir(join(project, '_old'), project), null); // 之前匯出的
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

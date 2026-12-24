@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadSites } from './adapters/index.js';
 import { config, ROOT } from './config.js';
-import { copyDir, removeDir } from './core/fsutil.js';
+import { copyDir, removeDir, unsafeOutputDir } from './core/fsutil.js';
 import { recomputeSiteFields } from './core/fields.js';
 import { now, openDb } from './core/store.js';
 import { assertStrongPassword, deriveSiteKey, encryptWithKey, packBundle } from './shared/crypto.js';
@@ -24,6 +24,12 @@ if (!password && process.env.GITHUB_ACTIONS === 'true' && process.env.ALLOW_PUBL
 if (password) assertStrongPassword(password);
 
 const out = resolve(process.argv[2] ?? '_site');
+// 輸出資料夾會整個刪掉重建：打錯路徑（例如 . 或專案的上層）會把整個專案刪掉，先擋下來
+const unsafe = unsafeOutputDir(out, ROOT);
+if (unsafe) {
+  console.error(`不能匯出到 ${out}：${unsafe}，會被整個刪掉。請換一個資料夾，例如 _site`);
+  process.exit(1);
+}
 removeDir(out);
 mkdirSync(join(out, 'shared'), { recursive: true });
 copyDir(join(ROOT, 'public'), out);
