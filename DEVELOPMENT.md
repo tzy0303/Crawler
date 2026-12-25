@@ -53,7 +53,7 @@ node src/export.js _site                   # 產生網頁到 _site/（.env 有 S
 1. 用瀏覽器打開那個網站，按 F12 看 HTML，找到欄位現在的位置。
 2. 打開那個網站的 adapter（`src/adapters/<網站>.js`），改 `parseList` 或 `parseDetail` 裡的 CSS 選擇器或正規表示式。
 3. 把新的頁面存成測試資料：瀏覽器「另存網頁（只要 HTML）」→ 放到 `test/fixtures/`。
-4. 在 `test/core.test.js` 加一個測試：讀 fixture → 呼叫 `parseList` / `parseDetail` → 檢查欄位。可以照著現有的 `beclass parseList：2026-11 改版後的列表` 寫。
+4. 在 `test/adapters.test.js` 加一個測試：讀 fixture → 呼叫 `parseList` / `parseDetail` → 檢查欄位。可以照著現有的 `beclass parseList：2026-11 改版後的列表` 寫。
 5. `npm test` 通過後再推上去。
 
 ### 4.2 新增一個網站
@@ -90,7 +90,7 @@ node src/export.js _site                   # 產生網頁到 _site/（.env 有 S
 
 在 `src/core/differ.js`。這是最容易造成「全部資料都被當成修改」的地方，改之前：
 
-1. 先在 `test/core.test.js` 寫測試描述你要的行為。
+1. 先在對應的 `test/*.test.js` 寫測試描述你要的行為。
 2. 改完跑 `npm test`，特別注意 `用名稱判斷`、`網站重開換 ID`、`只是多了欄位` 這幾個測試。
 3. 如果改了 `matchKey` 的規則，要把 `store.js` 的 `MATCH_KEY_VERSION` 加 1，開資料庫時才會全部重算。
 4. 如果改了 `findExisting` 裡的 `json_extract(match_key, '$[1]')`，`store.js` 的 `idx_events_match_title` 索引也要改成一樣的寫法，不然會變得很慢。
@@ -99,10 +99,10 @@ node src/export.js _site                   # 產生網頁到 _site/（.env 有 S
 
 ```bash
 npm test                                                          # 全部
-node --test --test-name-pattern="104" test/core.test.js           # 只跑名稱含「104」的測試
+node --test --test-name-pattern="104" test/mail104.test.js        # 只跑一個檔裡名稱含「104」的測試
 ```
 
-- 所有測試都在 `test/core.test.js`，網站的 HTML 範例在 `test/fixtures/`。
+- 測試依模組分檔（`test/*.test.js`，各檔用途見 ARCHITECTURE.md），網站的 HTML 範例在 `test/fixtures/`。
 - 測試不連網路：抓網頁的地方都傳入假的 `fetch`。
 - 雲端每次抓取前都會先跑測試，**測試失敗就不抓、不發佈**。所以推上去前一定要先在本機跑。
 

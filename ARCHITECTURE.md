@@ -197,7 +197,13 @@ Adapter 介面：
 | `scripts/uninstall-beclass-task.ps1` | 移除上面的排程 |
 | `scripts/uninstall-runner.ps1` | 移除以前用的 GitHub self-hosted runner（已改用工作排程，只在清理舊電腦時用） |
 | `mail/README.txt` | 說明怎麼把 104 通知信的 .eml 放進 `mail/` |
-| `test/core.test.js` | 主要測試（抓取、判斷、加密、匯出、104 規則、SSRF 等） |
+| `test/adapters.test.js` | 各網站的解析（BeClass、通用網站、IT 邦幫忙、ACCUPASS）、真人驗證頁、改讀 RSS |
+| `test/mail104.test.js` | 104 通知信、企業邀請信、配對日報的解析與計數 |
+| `test/store.test.js` | 新增／修改判斷、比對鍵、欄位統計、合併、舊資料庫升級、資料品質、索引 |
+| `test/query.test.js` | 網頁查詢：依欄位排序、「新」「改」標記 |
+| `test/security.test.js` | 網站密碼與加密資料包、SSRF、匯出資料夾保護 |
+| `test/github.test.js` | GitHub API：建立分支、重新啟用 workflow、下載檔案 |
+| `test/utils.test.js` | 日誌清理、台灣時間 |
 | `test/redirect.test.js` | 轉址不能繞過「不連內網」：兩台本機假伺服器，測一般抓取和瀏覽器抓取、轉址到別的路徑後相對連結正確（沒有 Chrome 的電腦跳過瀏覽器那個） |
 | `test/regressions.test.js` | 2026-12-25 第二輪找到的問題，每項一個修正前會失敗的測試 |
 | `test/fixtures/`（3 個 .html） | 測試資料：BeClass 舊版列表、2026-11 新版列表、詳細頁的真實結構節錄 |
