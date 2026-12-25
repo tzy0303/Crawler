@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "cheerio": "^1.0.0",
-    "imapflow": "^2.10.0",
+    "imapflow": "^2.15.2",
     "mailparser": "^3.14.1",
     "playwright-core": "^1.65.1",
     "sql.js": "1.10.3"
