@@ -128,10 +128,10 @@ const DECODERS = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate
  * 發出一個 GET（不跟轉址），回傳和 fetch 的 Response 用法相同的部分：status、ok、url、headers.get()、body。
  * 不用內建 fetch，是因為它沒辦法指定連線時的 DNS 查詢（要另外裝 undici）；這裡用 safeLookup 檢查實際連線的 IP。
  */
-function request(url, headers, signal) {
+function request(url, headers, signal, { method = 'GET', body = null } = {}) {
   const lib = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
-    const req = lib.get(url, { headers: { 'Accept-Encoding': 'gzip, deflate, br', ...headers }, lookup: safeLookup, signal }, (res) => {
+    const req = lib.request(url, { method, headers: { ...headers, 'accept-encoding': 'gzip, deflate, br' }, lookup: safeLookup, signal }, (res) => {
       const enc = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
       const body = DECODERS[enc] ? res.pipe(DECODERS[enc]()) : res;
       if (body !== res) res.on('error', (e) => body.destroy(e));
@@ -139,11 +139,28 @@ function request(url, headers, signal) {
         status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, url: url.href,
         headers: { get: (k) => { const v = res.headers[k.toLowerCase()]; return v == null ? null : [].concat(v).join(', '); } },
         body: body instanceof Readable ? body : Readable.from(body),
+        raw: res.headers,
         discard: () => res.resume(),
       });
     });
     req.on('error', (e) => reject(e.cause?.fatal ? e.cause : e));
+    req.end(body ?? undefined);
   });
+}
+
+// 解壓縮後就不是原本的長度和編碼；連線相關的標頭也不交給瀏覽器
+const DROP_HEADERS = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
+
+/**
+ * 瀏覽器抓取用：代替瀏覽器發出一個請求（不跟轉址），一樣在連線時檢查 IP。
+ * 回傳 Playwright route.fulfill 用的 { status, headers, body }。
+ */
+export async function fetchForBrowser(href, { method = 'GET', headers = {}, body = null } = {}) {
+  const url = new URL(href);
+  const res = await request(url, headers, AbortSignal.timeout(30000), { method, body });
+  const out = {};
+  for (const [k, v] of Object.entries(res.raw)) if (!DROP_HEADERS.has(k)) out[k] = [].concat(v).join(k === 'set-cookie' ? '\n' : ', ');
+  return { status: res.status, headers: out, body: Buffer.from(await readLimited(res)) };
 }
 
 /**

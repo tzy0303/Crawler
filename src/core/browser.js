@@ -1,5 +1,5 @@
 import { challengeError, isChallenge } from './challenge.js';
-import { addBaseHref, checkUrl, MAX_REDIRECT_HOPS, throttle, UA } from './fetcher.js';
+import { addBaseHref, checkUrl, fetchForBrowser, MAX_REDIRECT_HOPS, throttle, UA } from './fetcher.js';
 
 /**
  * 用真的瀏覽器（Chrome，無畫面）抓網頁：給「內容要等 JavaScript 跑完才出現」的網站用。
@@ -33,7 +33,8 @@ async function getContext() {
       locale: 'zh-TW',
       serviceWorkers: 'block', // service worker 發的請求攔不到，直接停用
     });
-    // 所有請求都由這裡代為連線，轉址也在這裡一跳一跳自己跟、每一跳先檢查位址。
+    // 所有請求都由這裡代為連線（用 fetcher.js 的連線方式，連線時再檢查一次 DNS 查到的 IP），
+    // 轉址也在這裡一跳一跳自己跟、每一跳先檢查位址。
     // 不能把 3xx 交還給瀏覽器：瀏覽器自己跟的轉址不會再經過這裡（Playwright 只攔第一個網址），
     // 外部網頁 302 到內網就會被放行。JavaScript 換頁是新的請求，會再進來這裡檢查。
     await context.route('**/*', async (route) => {
@@ -43,24 +44,30 @@ async function getContext() {
       let url = req.url();
       let redirected = false;
       try {
+        // 帶上瀏覽器原本要送的標頭（含 cookie）；轉址後改用 GET、不帶內容（和瀏覽器一樣，307/308 除外）
+        const all = Object.entries(await req.allHeaders()).filter(([k]) => !k.startsWith(':') && !['host', 'content-length'].includes(k));
+        const origin = new URL(url).origin;
+        let method = req.method(), body = req.postDataBuffer();
         for (let hop = 0; ; hop++) {
           await checkUrl(new URL(url));
-          response = await route.fetch({ url, maxRedirects: 0, timeout: 30000 });
-          const location = response.status() >= 300 && response.status() < 400 && response.headers().location;
+          // 轉到別的網域時不帶原網站的 cookie 和登入資訊
+          const headers = Object.fromEntries(new URL(url).origin === origin ? all : all.filter(([k]) => !['cookie', 'authorization'].includes(k)));
+          response = await fetchForBrowser(url, { method, headers, body });
+          const location = response.status >= 300 && response.status < 400 && response.headers.location;
           if (!location) break;
           if (hop >= MAX_REDIRECT_HOPS) throw new Error('轉址太多次');
           url = new URL(location, url).href;
+          if (![307, 308].includes(response.status)) { method = 'GET'; body = null; }
           redirected = true;
         }
       } catch {
         return route.abort('blockedbyclient').catch(() => {});
       }
       // 網頁本身被轉到別的位置：交給瀏覽器的網址還是原本的，加上 <base> 讓相對連結和資源以新位置為準
-      if (redirected && req.resourceType() === 'document' && /html/i.test(response.headers()['content-type'] ?? '')) {
-        const body = addBaseHref(await response.body(), url);
-        return route.fulfill({ response, body }).catch(() => {});
+      if (redirected && req.resourceType() === 'document' && /html/i.test(response.headers['content-type'] ?? '')) {
+        response.body = addBaseHref(response.body, url);
       }
-      await route.fulfill({ response }).catch(() => {});
+      await route.fulfill(response).catch(() => {});
     });
     await context.routeWebSocket(/.*/, (ws) => ws.close());
     return context;

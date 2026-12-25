@@ -124,12 +124,36 @@ test('DNS 換 IP：連線前查到外部、連線時才變成內網 IP，也要�
     assert.match(await fetchHtml(`http://rebind.test:${port}/`, { minInterval: 0 }), new RegExp(`HOST=rebind.test:${port}`));
     assert.match(await fetchHtml(`http://rebind.test:${port}/gz`, { minInterval: 0 }), /OK-壓縮/);
     assert.match(await fetchHtml(`http://rebind.test:${port}/br`, { minInterval: 0 }), /OK-壓縮/);
-    // 平常的判斷：連線時查到內網 IP 就不連，而且不重試
+    // 平常的判斷：連線時查到內網 IP 就不連，而且不重試（換一個網域名稱：同一個網域會重用上面已建立的連線，不會再查 DNS）
     setLookupForTest(toLocal, null);
-    await assert.rejects(fetchHtml(`http://rebind.test:${port}/`, { minInterval: 0 }), /內部網路位址：rebind\.test（127\.0\.0\.1）/);
+    await assert.rejects(fetchHtml(`http://rebind2.test:${port}/`, { minInterval: 0 }), /內部網路位址：rebind2\.test（127\.0\.0\.1）/);
   } finally {
     setLookupForTest(null);
     setUrlCheckForTest(null);
     server.close();
+  }
+});
+
+test('瀏覽器抓取：連線時 DNS 才變成內網 IP 也擋下（請求由程式代抓，用同一套連線檢查）', { skip: !CHROME && '這台電腦沒有 Chrome' }, async () => {
+  const { setLookupForTest } = await import('../src/core/fetcher.js');
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end(`<html><body>${SECRET} HOST=${req.headers.host}</body></html>`);
+  });
+  const port = await listen(server);
+  const opts = { minInterval: 0, retries: 1, waitMs: 1000 };
+  setUrlCheckForTest(async () => {});
+  const toLocal = (host, o, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }]);
+  try {
+    setLookupForTest(toLocal, () => true);
+    assert.match(await fetchRendered(`http://rebind.test:${port}/`, opts), new RegExp(`HOST=rebind.test:${port}`));
+    setLookupForTest(toLocal, null);
+    const got = await fetchRendered(`http://rebind2.test:${port}/`, opts).catch((err) => err); // 新網域：不重用已建立的連線
+    assert.ok(!(typeof got === 'string' && got.includes(SECRET)), '連線時查到內網 IP 還是讀到了內容');
+  } finally {
+    setLookupForTest(null);
+    setUrlCheckForTest(null);
+    server.close();
+    await closeBrowser();
   }
 });

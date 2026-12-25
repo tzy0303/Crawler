@@ -10,7 +10,7 @@
 
 ### 1. SSRF：IPv6 裡藏著的內部 IPv4（資安）
 
-- **檔案**：`src/core/fetcher.js`、`test/core.test.js`
+- **檔案**：`src/core/fetcher.js`、`test/security.test.js`
 - **問題**：`isPrivateAddress` 只認點分格式的 IPv4。Node 解析網址時會把 `[::ffff:127.0.0.1]` 改寫成 `[::ffff:7f00:1]`，所以這類位址、NAT64（`64:ff9b::`）、舊式 site-local（`fec0::`）全部被放行。
 - **為什麼要改**：活動網址是從爬到的頁面抓出來的，惡意網站可以讓雲端爬蟲連到雲端主機資訊服務。
 - **內容**：新增 `expandIPv6` 把位址展開成 8 組數字，檢查裡面嵌入的 IPv4；看不懂的位址一律不連。
@@ -25,7 +25,7 @@
 
 ### 3. 日誌從來沒被清理（錯誤）
 
-- **檔案**：`src/config.js`、`test/core.test.js`
+- **檔案**：`src/config.js`、`test/utils.test.js`
 - **問題**：`/^d{4}-d{2}.log$/` 少了反斜線，比對不到任何日誌檔。
 - **內容**：改成 `/^\d{4}-\d{2}\.log$/`；`pruneLogs(dir, month, keepMonths)` 改成可以傳資料夾、可以測試。
 - **驗證**：新測試（舊的正規表示式會讓測試失敗）。
@@ -152,16 +152,16 @@
 
 - 原因：`merge.js` 依片段裡出現的網站（活動或抓取紀錄）整批取代。家裡的資料庫剛重建或被清空時，片段只有抓取紀錄、0 筆活動，合併照樣把線上的 BeClass 全部刪掉；存回前「少 10% 才停」看的是全部網站的總數，BeClass 佔比小時擋不下來（檢查者實測：BeClass 50 筆加其他網站 500 筆，合併後 BeClass 剩 0 筆）。
 - 做法：合併前逐個網站比對筆數；主資料庫有資料、而片段少於一半（`MIN_KEEP_RATIO = 0.5`，含 0 筆）時丟錯誤，整個不合併，主資料庫完全不動。Actions 的合併步驟會失敗，當天不發布，GitHub 會寄失敗通知。
-- 驗證：`test/core.test.js` 新測試：線上 50 筆，片段 0 筆和 24 筆都被擋下且資料與抓取紀錄不變，25 筆正常合併、其他網站不受影響。換回舊的 `merge.js` 時這個測試失敗。
+- 驗證：`test/store.test.js` 新測試：線上 50 筆，片段 0 筆和 24 筆都被擋下且資料與抓取紀錄不變，25 筆正常合併、其他網站不受影響。換回舊的 `merge.js` 時這個測試失敗。
 
 ### 2. 「新」「改」標記漏標中途失敗那次新增的活動（資料正確性）
 
 - 原因：抓取是一頁一頁寫進資料庫的，中途失敗時已抓到的活動會留下來（created_run 是失敗那次），網頁卻只看最後一次「完成」的抓取，這些活動永遠不會被標成「新」。
 - 做法：`query.js` 的 `markRunIds`：上上次成功之後的每一次抓取（包括失敗的）都算；`/api/events` 的 `run` 可以帶多個（逗號分隔，舊的單一值照常）。網頁的「新」「改」和「最近一次抓取新增／修改」都用這組。
-- 驗證：`test/core.test.js` 新測試（成功、失敗、成功、失敗四次抓取）。
+- 驗證：`test/query.test.js` 新測試（成功、失敗、成功、失敗四次抓取）。
 
 ### 3. 一般抓取在連線時檢查 IP（DNS rebinding）
 
 - 原因：連線前查一次 DNS 檢查，內建 fetch 連線時會再查一次，對方的 DNS 可以第二次改回內網 IP。內建 fetch 沒辦法指定連線用的 DNS 查詢。
-- 做法：`fetcher.js` 改用 node:http/https，傳入 `safeLookup`：連線時查到的位址只要有一個是內網就不連，而且用的就是檢查過的 IP。自己處理 gzip、deflate、br 解壓縮。不另外安裝套件。瀏覽器抓取做不到，見 SECURITY.md R2。
-- 驗證：`test/redirect.test.js` 新測試：連線前放行、連線時 DNS 回本機 → 擋下；允許時確認 Host 正確、gzip／br 正常。
+- 做法：`fetcher.js` 改用 node:http/https，傳入 `safeLookup`：連線時查到的位址只要有一個是內網就不連，而且用的就是檢查過的 IP。自己處理 gzip、deflate、br 解壓縮。不另外安裝套件。瀏覽器抓取原本就攔下每個請求由程式代抓（`route.fetch`），改成用同一個 `fetchForBrowser`（帶原本的方法、標頭和內容；轉到別的網域不帶 cookie）。
+- 驗證：`test/redirect.test.js` 新測試：連線前放行、連線時 DNS 回本機 → 擋下；允許時確認 Host 正確、gzip／br 正常；瀏覽器抓取同樣的情況也擋下。
