@@ -372,6 +372,16 @@ async function showEvent(id) {
   $('dlg').showModal();
 }
 
+/**
+ * CSV 的一格。內容開頭是 = + - @（或 Tab、換行）時前面加 '：用 Excel 開時才不會被當成公式執行（CSV 注入）；
+ * 有逗號、引號、換行就用引號包起來
+ */
+function csvCell(v) {
+  let t = Array.isArray(v) ? v.join('、') : String(v ?? '');
+  if (/^[=+\-@\t\r\n]/.test(t)) t = `'${t}`;
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+
 /** 下載目前篩選結果：CSV（歷史時間點以 | 分隔）、JSON（歷史時間點是陣列） */
 async function download(type) {
   const data = await api(`/api/events?${currentParams({ page: 1, size: 'all' })}`);
@@ -383,9 +393,8 @@ async function download(type) {
     blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
   } else {
     const keys = [...new Set(data.rows.flatMap((r) => Object.keys(r.fields)))];
-    const cell = (v) => { const t = Array.isArray(v) ? v.join('、') : String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-    const lines = [['名稱', '網址', '首次出現', '最新更新', '歷史時間點', '時間點數', ...keys].map(cell).join(',')];
-    for (const r of data.rows) lines.push([r.name, r.url, r.first_seen, r.latest, r.timeline.join(' | '), r.timeline.length, ...keys.map((k) => r.fields[k])].map(cell).join(','));
+    const lines = [['名稱', '網址', '首次出現', '最新更新', '歷史時間點', '時間點數', ...keys].map(csvCell).join(',')];
+    for (const r of data.rows) lines.push([r.name, r.url, r.first_seen, r.latest, r.timeline.join(' | '), r.timeline.length, ...keys.map((k) => r.fields[k])].map(csvCell).join(','));
     blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   }
   const link = document.createElement('a');

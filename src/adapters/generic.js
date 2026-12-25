@@ -19,7 +19,9 @@ const PAGER_TEXT =
   /^[\s[\]«»‹›<>|]*(\d{1,3}|上一頁|下一頁|上頁|下頁|第一頁|最後頁|首頁|末頁|前往.*|next|prev|previous|first|last|more|更多.*|看更多)[\s[\]«»‹›<>|]*$/i;
 const NEXT_TEXT = /^[\s[\]«»‹›<>]*(2|下一頁|下頁|next|›|»|>)[\s[\]«»‹›<>]*$/i;
 // 西元 2026-11-05 / 2026.11.05 / 2026年11月5日，民國 115/11/05 / 115年11月5日
-const DATE_RE = /(?<!\d)(\d{4}|\d{3}|\d{2}(?=\s*年))\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/;
+// 前後不能接著數字或「.數字」：電話 0800-12-3456、IP 192.168.1.1 不是日期
+const DATE_RE = /(?<![\d.])(\d{4}|\d{3}|\d{2}(?=\s*年))\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})(?!\d)(?!\.\d)/;
+const DATE_RE_ALL = new RegExp(DATE_RE.source, 'g');
 
 const hexToken = (s) => s.replace(/(?=[0-9a-f]*\d)[0-9a-f]{8,}/gi, '*');
 const generalize = (s) => hexToken(s).replace(/\d+/g, '#');
@@ -60,11 +62,15 @@ export const patternToRegex = (p) =>
   new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/?&=]+').replace(/#/g, '\\d+')}$`);
 
 export function normalizeDate(s) {
-  const m = String(s).match(DATE_RE);
-  if (!m) return null;
-  let y = Number(m[1]);
-  if (y < 1000) y += 1911; // 民國年
-  return `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  // 取第一個真的存在的日期：13 月、2 月 30 日、年份太離譜（0800 年）的都跳過
+  for (const m of String(s).matchAll(DATE_RE_ALL)) {
+    const y = Number(m[1]) + (m[1].length < 4 ? 1911 : 0); // 民國年
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    if (y < 1990 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) continue;
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  return null;
 }
 
 const LEADING_DATE_RE =
@@ -179,6 +185,19 @@ function extractFields(lines) {
   return fields;
 }
 
+/**
+ * JSON-LD 的時間 → 台灣的日期：有時區（Z、+00:00）就換算成台灣時間（UTC 16:00 是台灣隔天 00:00），
+ * 沒有時區就照寫的日期（「2027/1/5 10:00」→ 2027-01-05）
+ */
+export function ldDate(v) {
+  const s = String(v ?? '').trim().replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i.test(s)) {
+    const ms = Date.parse(s);
+    if (Number.isFinite(ms)) return new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+  }
+  return normalizeDate(s);
+}
+
 /** schema.org Event（JSON-LD）：地點、日期、主辦單位 */
 function jsonLdFields($) {
   const out = {};
@@ -200,8 +219,10 @@ function jsonLdFields($) {
       const parts = [loc.name, addr].filter((x, i, arr) => x && arr.indexOf(x) === i);
       if (parts.length) out['地點'] = parts.length > 1 ? `${parts[0]}（${parts[1]}）` : parts[0];
     }
-    if (ev.startDate) out['日期'] = String(ev.startDate).slice(0, 10);
-    if (ev.endDate) out['結束日期'] = String(ev.endDate).slice(0, 10);
+    const start = ldDate(ev.startDate);
+    const end = ldDate(ev.endDate);
+    if (start) out['日期'] = start;
+    if (end) out['結束日期'] = end;
     const org = [].concat(ev.organizer ?? [])[0];
     const orgName = typeof org === 'string' ? org : org?.name;
     if (orgName && String(orgName).trim()) out['主辦單位'] = String(orgName).trim();

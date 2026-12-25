@@ -95,6 +95,11 @@ export function upsertEvent(db, siteId, ev, { runId = null, volatile = [], parti
     seen?.add(existing.id);
   }
   const at = sequence ? ev.fields[sequence.at] : null;
+  // 104：這封信沒有日期 → 不知道是哪一天的通知。已經有的這筆不動，否則會把通知日期和次數洗掉、之後每次都算成更新
+  if (sequence && !at && existing) {
+    stmt(db, 'UPDATE events SET last_seen_at = ? WHERE id = ?').run(ts, existing.id);
+    return 'same';
+  }
   if (at) {
     const old = existing ? JSON.parse(existing.fields_json) : null;
     if (old?.[sequence.at] && old[sequence.at] >= at) {

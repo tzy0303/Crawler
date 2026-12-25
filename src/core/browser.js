@@ -1,5 +1,5 @@
 import { challengeError, isChallenge } from './challenge.js';
-import { assertPublicUrl, throttle, UA } from './fetcher.js';
+import { checkUrl, MAX_REDIRECT_HOPS, throttle, UA } from './fetcher.js';
 
 /**
  * 用真的瀏覽器（Chrome，無畫面）抓網頁：給「內容要等 JavaScript 跑完才出現」的網站用。
@@ -33,21 +33,27 @@ async function getContext() {
       locale: 'zh-TW',
       serviceWorkers: 'block', // service worker 發的請求攔不到，直接停用
     });
-    // 所有請求自己轉送：不自動跟轉址，轉址後的新網址會再進來這裡檢查一次
+    // 所有請求都由這裡代為連線，轉址也在這裡一跳一跳自己跟、每一跳先檢查位址。
+    // 不能把 3xx 交還給瀏覽器：瀏覽器自己跟的轉址不會再經過這裡（Playwright 只攔第一個網址），
+    // 外部網頁 302 到內網就會被放行。JavaScript 換頁是新的請求，會再進來這裡檢查。
     await context.route('**/*', async (route) => {
       const req = route.request();
       if (SKIP_TYPES.has(req.resourceType())) return route.abort();
+      let response;
       try {
-        await assertPublicUrl(new URL(req.url()));
+        let url = req.url();
+        for (let hop = 0; ; hop++) {
+          await checkUrl(new URL(url));
+          response = await route.fetch({ url, maxRedirects: 0, timeout: 30000 });
+          const location = response.status() >= 300 && response.status() < 400 && response.headers().location;
+          if (!location) break;
+          if (hop >= MAX_REDIRECT_HOPS) throw new Error('轉址太多次');
+          url = new URL(location, url).href;
+        }
       } catch {
-        return route.abort('blockedbyclient');
+        return route.abort('blockedbyclient').catch(() => {});
       }
-      try {
-        const response = await route.fetch({ maxRedirects: 0, timeout: 30000 });
-        await route.fulfill({ response });
-      } catch {
-        await route.abort().catch(() => {});
-      }
+      await route.fulfill({ response }).catch(() => {});
     });
     await context.routeWebSocket(/.*/, (ws) => ws.close());
     return context;
@@ -62,7 +68,7 @@ async function getContext() {
 
 /** 用瀏覽器開網頁，等內容載入完，回傳畫面上的 HTML（介面和 fetchHtml 相同，encoding 由瀏覽器處理） */
 export async function fetchRendered(url, { minInterval = 1000, retries = 3, waitMs = 10000 } = {}) {
-  await assertPublicUrl(new URL(url));
+  await checkUrl(new URL(url));
   const context = await getContext();
   for (let attempt = 1; ; attempt++) {
     await throttle(minInterval);

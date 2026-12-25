@@ -56,6 +56,12 @@ export function isPrivateAddress(ip) {
   if (!g) return true; // 看不懂的位址一律不連
   // ::ffff:a.b.c.d（IPv4 對應）、::a.b.c.d（舊式 IPv4 相容，也涵蓋 :: 和 ::1）：用 IPv4 的規則判斷
   if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0xffff || g[5] === 0)) return isPrivateAddress(v4FromGroups(g[6], g[7]));
+  // ::ffff:0:a.b.c.d（IPv4 轉換位址）：一樣看裡面的 IPv4
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return isPrivateAddress(v4FromGroups(g[6], g[7]));
+  // 2002::/16（6to4）：第 2、3 組就是 IPv4
+  if (g[0] === 0x2002) return isPrivateAddress(v4FromGroups(g[1], g[2]));
+  // 2001:0::/32（Teredo）：裡面的 IPv4 經過編碼，不好確認，一律不連
+  if (g[0] === 0x2001 && g[1] === 0) return true;
   // 64:ff9b::a.b.c.d（NAT64 轉 IPv4）：一樣看裡面的 IPv4；64:ff9b:1::/48 是內部專用的 NAT64
   if (g[0] === 0x64 && g[1] === 0xff9b) {
     if (g[2] === 1) return true;
@@ -76,11 +82,23 @@ export async function assertPublicUrl(url) {
   }
 }
 
+/**
+ * 連線前的網址檢查。一般抓取和瀏覽器抓取都用這個；平常就是 assertPublicUrl。
+ * 測試要用本機假伺服器模擬「外部網站」和「內網」時，才用 setUrlCheckForTest 換掉。
+ */
+let urlCheck = assertPublicUrl;
+export const checkUrl = (url) => urlCheck(url);
+export function setUrlCheckForTest(fn) {
+  urlCheck = fn ?? assertPublicUrl;
+}
+
+export const MAX_REDIRECT_HOPS = MAX_REDIRECTS;
+
 /** 自己處理轉址，每一跳都檢查位址 */
 async function safeFetch(href, headers) {
   let url = new URL(href);
   for (let hop = 0; ; hop++) {
-    await assertPublicUrl(url);
+    await checkUrl(url);
     const res = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(30000) });
     const location = res.status >= 300 && res.status < 400 && res.headers.get('location');
     if (!location) return res;

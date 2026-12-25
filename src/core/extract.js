@@ -82,9 +82,10 @@ export function deriveArea(text) {
     if (i >= 0 && i < idx) [city, idx] = [c, i];
   }
   if (!city) return deriveCity(text);
-  const rest = t.slice(idx + city.length);
+  const rest = t.slice(idx + city.length).replace(/^\s+/, ''); // 「臺北市 中正區」中間有空白也算
   const m = rest.match(DISTRICT_RE);
-  if (!m || m[1].length < 2 || /[路街段號巷弄樓]/.test(m[1])) return city;
+  // 路名、科學園區、工業區不是鄉鎮市區
+  if (!m || m[1].length < 2 || /[路街段號巷弄樓]|科學|工業|加工|軟體|特區/.test(m[1])) return city;
   let district = m[1];
   // 前鎮區、平鎮區、新市區：名字裡的「鎮/市」不是結尾，往後多吃一個「區/鄉」
   if (/[區鄉]/.test(rest[district.length] ?? '') && /[鎮市]$/.test(district)) district += rest[district.length];

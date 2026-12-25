@@ -21,8 +21,9 @@ const BUTTON_RE = /^(?:(?:我要|立即)?應徵(?:職缺)?|(?:查看|看)(?:更�
 
 const SALARY_RE = /月薪|年薪|時薪|日薪|論件|面議|\d[\d,]*\s*(元|萬)/;
 const EXP_RE = /經歷|工作經驗|年以上|經驗不拘/;
-const EDU_RE = /學歷|大學|專科|高中|碩士|博士|國中/;
-const COMPANY_RE = /公司|企業|集團|銀行|醫院|學校|協會|基金會|事務所|工作室|診所|商行|股份|有限/;
+// 學歷要求的寫法（「大學以上」「專科、大學」「學歷不拘」）；開頭就是學歷才算，學校名稱（國立陽明交通大學）不算
+const EDU_RE = /^(?:學歷[：:]?\s*)?(?:不拘|國中|高中職|高中|高職|專科|大學|碩士|博士)(?:以上|畢業|[／/、,，\s]|$)/;
+const COMPANY_RE = /公司|企業|集團|銀行|醫院|學校|大學|學院|協會|基金會|事務所|工作室|診所|商行|股份|有限/;
 
 const clean = (s) => String(s ?? '').replace(/[\s͏‌]+/g, ' ').trim();
 
@@ -180,9 +181,23 @@ export function parseJobMail(html, { date = null, subject = '' } = {}) {
  * 一封信（mailparser 解析後）→ { date, items }：讀到就先解析成職缺，只留結果，
  * 不把每封信的完整 HTML 都放在記憶體裡（第一次抓取會讀最近 90 天的信）
  */
-function mailEntry(parsed) {
+function mailEntry(parsed, date) {
   const html = parsed.html || parsed.textAsHtml || '';
-  return { date: parsed.date, items: parseJobMail(html, { date: parsed.date, subject: parsed.subject }) };
+  return { date, items: parseJobMail(html, { date, subject: parsed.subject }) };
+}
+
+/**
+ * 這封信的時間：標頭的 Date 看得懂才用。mailparser 遇到壞掉的 Date 會默默換成「現在」，
+ * 同一封信每次讀都會變成新的一天、被算成新的通知。看不懂時改用 IMAP 伺服器收到信的時間，都沒有就是 null
+ */
+export function mailDate(source, parsed, internalDate = null) {
+  const raw = Buffer.isBuffer(source) ? source.subarray(0, 65536).toString('utf8') : String(source ?? '');
+  const head = raw.split(/\r?\n\r?\n/, 1)[0];
+  const m = head.match(/^Date:[ \t]*(.*(?:\r?\n[ \t].*)*)/im);
+  const value = m ? m[1].replace(/\r?\n[ \t]+/g, ' ').replace(/\s*\([^)]*\)\s*$/, '') : '';
+  if (value && Number.isFinite(Date.parse(value)) && parsed?.date) return parsed.date;
+  const ms = internalDate ? new Date(internalDate).getTime() : NaN;
+  return Number.isFinite(ms) ? new Date(ms) : null;
 }
 
 async function fetchMails(env, { days, log }) {
@@ -213,8 +228,9 @@ async function fetchMails(env, { days, log }) {
       log?.(`[mail104] ${mailbox}：最近 ${days} 天有 ${uids.length} 封 104 的信`);
       const mails = [];
       if (uids.length) {
-        for await (const msg of client.fetch(uids, { source: true }, { uid: true })) {
-          mails.push(mailEntry(await simpleParser(msg.source)));
+        for await (const msg of client.fetch(uids, { source: true, internalDate: true }, { uid: true })) {
+          const parsed = await simpleParser(msg.source);
+          mails.push(mailEntry(parsed, mailDate(msg.source, parsed, msg.internalDate)));
         }
       }
       return mails;
@@ -232,9 +248,10 @@ async function readMailDir(dir, log) {
   const files = readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.eml'));
   const mails = [];
   for (const f of files) {
-    const parsed = await simpleParser(readFileSync(join(dir, f)));
+    const source = readFileSync(join(dir, f));
+    const parsed = await simpleParser(source);
     if (!/104\.com\.tw/i.test(parsed.from?.text ?? '') && !JOB_RE.test(parsed.html || parsed.text || '')) continue;
-    mails.push(mailEntry(parsed));
+    mails.push(mailEntry(parsed, mailDate(source, parsed)));
   }
   log?.(`[mail104] ${dir}：${files.length} 個 .eml，其中 ${mails.length} 封是 104 的信`);
   return mails;
@@ -266,7 +283,9 @@ export function createMail104Adapter(env = process.env, { mailDir = env.MAIL_DIR
         ...(imap ? await fetchMails(env, { days: isFirstRun ? initialDays : sinceDays, log }) : []),
         ...(await readMailDir(mailDir, log)),
       ];
-      mails.sort((a, b) => new Date(a.date) - new Date(b.date));
+      // 舊到新；沒有日期的放最前面（排序比較不能回傳 NaN，否則順序會亂）
+      const ms = (d) => (d ? new Date(d).getTime() : 0) || 0;
+      mails.sort((a, b) => ms(a.date) - ms(b.date));
       // 每封信的每個職缺都送出（舊到新），同一個職缺出現在幾封信就算幾次；重複讀到的由 sequence 判斷略過
       return mails.flatMap((m) => m.items);
     },

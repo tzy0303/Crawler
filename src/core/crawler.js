@@ -5,6 +5,8 @@ import { recomputeSiteFields } from './fields.js';
 import { ensureSite, finishRun, startRun } from './store.js';
 
 const QUIET_PAGES_TO_STOP = 2;
+/** 一頁裡至少這麼多筆詳細頁、而且全部失敗 → 多半是被網站擋了，整個網站這次停下並標成失敗 */
+const ALL_FAILED_MIN = 3;
 // 同一次抓取裡重複出現的判斷（翻頁重疊）：有網站 ID 用 ID，同名不同場次不會被略過
 const itemKey = (item) => item.sourceId ?? normalizeName(item.name);
 // GitHub Actions 的執行紀錄是公開的：雲端只記數量，不印出活動/職缺名稱
@@ -89,14 +91,20 @@ export async function runCrawl(db, adapter, { maxPages = 30, initialPages = 20, 
       }
       const { items, totalPages } = adapter.parseList(html, listUrl);
       stats.pages = page;
+      // 第 1 頁就沒有任何活動：網站改版或被擋，不能當成「完成」
+      if (page === 1 && !items.length) throw new Error(`列表頁沒有解析到任何活動（網站可能改版或擋住爬蟲）：${listUrl}`);
       // 沒有資料，或整頁都是這次已看過的（超過最後一頁時有些網站會重複顯示最後一頁）→ 結束
       if (!items.length || items.every((i) => seenKeys.has(itemKey(i)))) break;
       let changed = 0;
+      let failed = 0;
+      let attempted = 0;
+      let lastError = null;
       for (const item of items) {
         const key = itemKey(item);
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
         let detail;
+        attempted++;
         try {
           detail = adapter.parseDetail ? adapter.parseDetail(await fetch(item.url, fetchOpts), item.url) : { fields: {} };
         } catch (err) {
@@ -104,10 +112,15 @@ export async function runCrawl(db, adapter, { maxPages = 30, initialPages = 20, 
           if (err.challenge) throw err;
           // 詳細頁抓不到就跳過，避免只有列表欄位時被誤判成「修改」；下次再補
           stats.failedDetails++;
+          failed++;
+          lastError = err;
           itemLog(`[${adapter.id}]   詳細頁失敗：${item.name}：${err.message}`);
           continue;
         }
         if (record(item, detail)) changed++;
+      }
+      if (failed >= ALL_FAILED_MIN && failed === attempted) {
+        throw new Error(`這一頁的詳細頁全部抓取失敗（${failed} 筆），可能被網站擋住：${lastError.message}`);
       }
       log(`[${adapter.id}] 第 ${page}${totalPages ? `/${totalPages}` : ''} 頁：${items.length} 筆，變動 ${changed}`);
       if (totalPages && page >= totalPages) break;
@@ -116,6 +129,7 @@ export async function runCrawl(db, adapter, { maxPages = 30, initialPages = 20, 
         if (quiet >= QUIET_PAGES_TO_STOP) break;
       }
     }
+    if (stats.failedDetails && !stats.seen) throw new Error(`詳細頁全部抓取失敗（${stats.failedDetails} 筆），這次沒有拿到任何資料`);
     recomputeSiteFields(db, adapter.id);
     finishRun(db, runId, stats);
     log(`[${adapter.id}] run #${runId} 完成：${stats.pages} 頁、看過 ${stats.seen}、新增 ${stats.newCount}、修改 ${stats.updatedCount}`);
