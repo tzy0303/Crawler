@@ -76,7 +76,7 @@ adapter.listUrl(page) ──fetch──▶ HTML ──adapter.parseList──▶
 
 - 有 `collect()` 的 adapter（104 通知信、IT 邦幫忙、ACCUPASS）不翻頁，`collect()` 直接回傳所有項目。
 - 增量抓取：連續 2 頁沒有新增或修改就停。第一次抓取用 `initialPages`，`--full` 抓到最後一頁。
-- 抓取方式：一般網站用 `core/fetcher.js`（Node 的 fetch）；設定 `browser: true` 的網站用 `core/browser.js`（真的 Chrome）。兩者共用同一個速率限制（每秒 1 個請求）。
+- 抓取方式：一般網站用 `core/fetcher.js`（node:http/https，連線時檢查 DNS 查到的 IP）；設定 `browser: true` 的網站用 `core/browser.js`（真的 Chrome，但每個請求都攔下來交給 `fetcher.js` 代為連線）。兩者共用同一個速率限制（每秒 1 個請求）。
 
 ## 三、「同一筆」與「修改」的判斷（src/core/differ.js）
 
@@ -216,11 +216,7 @@ Adapter 介面：
 | `ARCHITECTURE.md` | 本文件 |
 | `DEVELOPMENT.md` | 怎麼改、測試、除錯、回復 |
 | `SECURITY.md` | 安全設計、檢查發現、接受的風險 |
-| `PROJECT_AUDIT.md` | 2026-12-25 全面檢查發現的問題 |
-| `TODO.md` | 待辦（P0～P4） |
 | `OPTIMIZATION_LOG.md` | 每項修改：原因、做法、驗證、實測數據 |
-| `WORK_PROGRESS.md` | 2026-12-25 工作進度與 Git 基準 |
-| `PLAN.md` | 早期的規劃（歷史紀錄，和現況不一定相同） |
 
 ## 六、模組依賴方向
 

@@ -87,9 +87,9 @@
 
 ### 10. 文件
 
-- 新增：`ARCHITECTURE.md`、`DEVELOPMENT.md`、`SECURITY.md`、`PROJECT_AUDIT.md`、`TODO.md`、`WORK_PROGRESS.md`、這個檔案。
+- 新增：`ARCHITECTURE.md`、`DEVELOPMENT.md`、`SECURITY.md`、盤點、待辦、工作進度三份（第三輪文件整理時併入其他文件後刪除）、這個檔案。
 - `README.md`：104 第一次讀信天數 30 → 90（和程式一致）；加上新文件的連結。
-- `PLAN.md`：標明是原始規劃、和目前架構不同。
+- 原始規劃文件：標明和目前架構不同（第三輪文件整理時刪除）。
 
 ### 端對端驗證（所有修改完成後）
 
@@ -100,7 +100,7 @@
 
 - 沒有在真的瀏覽器裡操作網頁（`app.js` 的修改只做語法檢查和 Node 模擬查詢）。
 - 沒有實際連 104 信箱、沒有實際抓網站（測試都用假的 fetch）。
-- 沒有升級套件（見 TODO.md P4）。
+- 這一輪沒有升級套件（之後在第三輪升級）。
 
 ## 2026-12-25　第二輪（獨立檢查後）
 
@@ -165,3 +165,10 @@
 - 原因：連線前查一次 DNS 檢查，內建 fetch 連線時會再查一次，對方的 DNS 可以第二次改回內網 IP。內建 fetch 沒辦法指定連線用的 DNS 查詢。
 - 做法：`fetcher.js` 改用 node:http/https，傳入 `safeLookup`：連線時查到的位址只要有一個是內網就不連，而且用的就是檢查過的 IP。自己處理 gzip、deflate、br 解壓縮。不另外安裝套件。瀏覽器抓取原本就攔下每個請求由程式代抓（`route.fetch`），改成用同一個 `fetchForBrowser`（帶原本的方法、標頭和內容；轉到別的網域不帶 cookie）。
 - 驗證：`test/redirect.test.js` 新測試：連線前放行、連線時 DNS 回本機 → 擋下；允許時確認 Host 正確、gzip／br 正常；瀏覽器抓取同樣的情況也擋下。
+
+### 4. 測試拆檔、升級套件、文件整理
+
+- 測試：原本一個約 900 行的檔，依模組拆成 `adapters`、`mail104`、`store`、`query`、`security`、`github`、`utils` 七個檔，測試內容不變（52 個測試全部搬過去，用腳本依標題分類、只帶各自用到的 import）。
+- 套件：imapflow 2.10.0 → 2.15.2、mailparser 3.14.1 → 3.15.10、playwright-core 1.65.1 → 1.66.1，一次一個 commit。看過變更說明：都是修錯與選用的新功能；playwright 1.66 的不相容改動（`locator.waitForFunction`、aria snapshot）這個專案沒有用到。IMAP 連正式信箱實際讀信沒有在本機驗證（不連正式信箱），要等雲端下一次讀 104 信件時確認。
+- cheerio 相依套件的弱點：cheerio 最新版仍是 1.2.0，`npm audit fix` 沒有可套用的修正，維持 SECURITY.md R1。
+- 文件：原始規劃、一次性盤點、工作進度、待辦四份檔案刪除。還沒解決的安全風險都在 SECURITY.md；部署與回復在 DEVELOPMENT.md。

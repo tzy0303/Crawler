@@ -103,7 +103,7 @@ node --test --test-name-pattern="104" test/mail104.test.js        # 只跑一個
 ```
 
 - 測試依模組分檔（`test/*.test.js`，各檔用途見 ARCHITECTURE.md），網站的 HTML 範例在 `test/fixtures/`。
-- 測試不連網路：抓網頁的地方都傳入假的 `fetch`。
+- 測試不連外部網路：抓網頁的地方都傳入假的 `fetch`；轉址和 DNS 的測試用本機假伺服器（`test/redirect.test.js`）。
 - 雲端每次抓取前都會先跑測試，**測試失敗就不抓、不發佈**。所以推上去前一定要先在本機跑。
 
 ## 6. 除錯

@@ -129,7 +129,7 @@ BeClass 封鎖雲端主機的 IP，所以由家裡電腦每天抓：Windows 工�
 
 ## 結構
 
-更完整的說明：架構與資料流看 [ARCHITECTURE.md](ARCHITECTURE.md)，怎麼修改、新增功能、除錯看 [DEVELOPMENT.md](DEVELOPMENT.md)，安全設計看 [SECURITY.md](SECURITY.md)。
+更完整的說明：架構與資料流看 [ARCHITECTURE.md](ARCHITECTURE.md)，怎麼修改、新增功能、除錯看 [DEVELOPMENT.md](DEVELOPMENT.md)，安全設計看 [SECURITY.md](SECURITY.md)，每次修改的原因與驗證看 [OPTIMIZATION_LOG.md](OPTIMIZATION_LOG.md)。
 
 ```
 src/adapters/    beclass、ithelp、mail104（專用）、generic（網頁新增的網站）、index（內建 + sites.json）
