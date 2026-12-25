@@ -42,7 +42,7 @@
 | # | 風險 | 為什麼先接受 | 什麼時候要處理 |
 |---|---|---|---|
 | R1 | `npm audit`：cheerio 用的 `domutils` 3.x、`css-what` 6.x 有已知弱點（極深或極寬的 HTML 會讓解析很慢或堆疊溢位） | cheerio 1.2.0 已經是最新版，它自己指定 domutils 3.x，目前沒有相容的修正版本；`npm audit fix --force` 會把 cheerio 降到 0.22，不能用。影響只是「某個網站的某次抓取失敗或變慢」，不會洩漏資料 | cheerio 出新版時執行 `npm update cheerio`，再跑 `npm test` 和 `npm audit --omit=dev` |
-| R2 | DNS rebinding：檢查網址時查一次 DNS，真正連線時會再查一次，兩次結果可能不同（第二輪複查後仍接受） | 一般抓取用 Node 內建的 fetch，沒有辦法指定連線用的 IP（要另外安裝 undici 套件換掉連線方式）；瀏覽器抓取時 DNS 是 Chrome 自己查的，程式更沒辦法固定。要抓的網站都是自己選的，攻擊者要能控制那個網站的 DNS 才做得到 | 如果開放別人新增網站，或改在有敏感內網的電腦上抓，就要處理（安裝 undici，用自訂連線的 lookup 檢查實際連線的 IP） |
+| R2 | DNS rebinding（瀏覽器抓取）：檢查網址時查一次 DNS，Chrome 連線時自己再查一次，兩次結果可能不同 | 一般抓取已經處理：改用 node:http/https 的 `lookup`，在真正連線時檢查查到的 IP（`fetcher.js` 的 `safeLookup`，有測試）。瀏覽器抓取的 DNS 是 Chrome 自己查的，程式拿不到連線用的 IP，只能在每個請求送出前檢查網址（含每一次轉址）。要抓的網站都是自己選的，攻擊者要能控制那個網站的 DNS 才做得到 | 如果開放別人新增網站，或改在有敏感內網的電腦上抓：瀏覽器抓取改成所有請求都由程式代抓（`route.fulfill`），或停用瀏覽器抓取 |
 | R3 | GitHub Pages 同網域：同一個 GitHub 帳號的其他 Pages 網站可以讀到這裡瀏覽器裡存的東西 | README 已經提醒「不要在同一帳號開別的 Pages 網站」 | 要開別的 Pages 網站前，先幫這個專案設定自訂網域 |
 | R4 | 網站密碼是共用密碼，不是個人帳號；沒有登入次數限制 | 靜態網站做不到伺服器端限制；靠密碼長度（≥ 12）和 PBKDF2 60 萬次讓離線猜測很慢 | 密碼外流時：改 GitHub Secret `SITE_PASSWORD` 和家裡電腦 `.env`，下次發佈就會用新密碼 |
 

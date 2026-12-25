@@ -1,5 +1,10 @@
+import dns from 'node:dns';
 import { lookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
 import { challengeError, isChallenge } from './challenge.js';
 
 // 誠實標明是爬蟲，不偽裝成瀏覽器；網站擋了就是擋了，不繞過
@@ -95,6 +100,53 @@ export function setUrlCheckForTest(fn) {
 export const MAX_REDIRECT_HOPS = MAX_REDIRECTS;
 
 /**
+ * 真正連線時用的 DNS 查詢：查到的位址只要有一個是內網就不連（擋 DNS rebinding）。
+ * checkUrl 是連線前先查一次；如果對方的 DNS 第一次回外部 IP、連線時改回內網 IP，
+ * 就是在這裡擋下。連線用的就是這裡檢查過的 IP，不會再查第三次。
+ * 網址直接寫 IP 的不會經過這裡（Node 不查 DNS），那種情況 checkUrl 已經檢查過。
+ */
+let resolveHost = dns.lookup;
+let addressAllowed = (ip) => !isPrivateAddress(ip);
+export function safeLookup(hostname, options, callback) {
+  resolveHost(hostname, { ...options, all: true }, (err, list) => {
+    if (err) return callback(err);
+    const bad = list.find((a) => !addressAllowed(a.address));
+    if (bad) return callback(Object.assign(new Error(`不允許連到內部網路位址：${hostname}（${bad.address}）`), { fatal: true }));
+    if (options?.all) return callback(null, list);
+    callback(null, list[0].address, list[0].family);
+  });
+}
+/** 測試用：換掉連線時的 DNS 查詢和位址判斷（傳 null 還原） */
+export function setLookupForTest(resolver, allowed) {
+  resolveHost = resolver ?? dns.lookup;
+  addressAllowed = allowed ?? ((ip) => !isPrivateAddress(ip));
+}
+
+const DECODERS = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress };
+
+/**
+ * 發出一個 GET（不跟轉址），回傳和 fetch 的 Response 用法相同的部分：status、ok、url、headers.get()、body。
+ * 不用內建 fetch，是因為它沒辦法指定連線時的 DNS 查詢（要另外裝 undici）；這裡用 safeLookup 檢查實際連線的 IP。
+ */
+function request(url, headers, signal) {
+  const lib = url.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = lib.get(url, { headers: { 'Accept-Encoding': 'gzip, deflate, br', ...headers }, lookup: safeLookup, signal }, (res) => {
+      const enc = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
+      const body = DECODERS[enc] ? res.pipe(DECODERS[enc]()) : res;
+      if (body !== res) res.on('error', (e) => body.destroy(e));
+      resolve({
+        status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, url: url.href,
+        headers: { get: (k) => { const v = res.headers[k.toLowerCase()]; return v == null ? null : [].concat(v).join(', '); } },
+        body: body instanceof Readable ? body : Readable.from(body),
+        discard: () => res.resume(),
+      });
+    });
+    req.on('error', (e) => reject(e.cause?.fatal ? e.cause : e));
+  });
+}
+
+/**
  * 轉址過的網頁：在 HTML 裡加上 <base href="轉址後的網址">，頁面裡的相對連結、圖片、程式才會以轉址後的位置為準
  * （呼叫端拿到的只有 HTML，不知道最後的網址）。原本就有 <base> 的不動。
  * 直接在位元組上插入（只加英數字元），Big5 之類的編碼不會被改壞。
@@ -113,9 +165,10 @@ async function safeFetch(href, headers) {
   let url = new URL(href);
   for (let hop = 0; ; hop++) {
     await checkUrl(url);
-    const res = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(30000) });
+    const res = await request(url, headers, AbortSignal.timeout(30000));
     const location = res.status >= 300 && res.status < 400 && res.headers.get('location');
     if (!location) return res;
+    res.discard(); // 轉址的內容不用讀，釋放連線
     if (hop >= MAX_REDIRECTS) throw new Error(`轉址太多次 ${href}`);
     url = new URL(location, url);
   }
@@ -159,6 +212,7 @@ export async function fetchHtml(url, { minInterval = 1000, retries = 3, encoding
           const body = await readLimited(res).then((b) => new TextDecoder('utf-8').decode(b)).catch(() => '');
           if (isChallenge(body, res.status)) throw challengeError(url);
         }
+        res.discard?.();
         throw new Error(`HTTP ${res.status} ${url}`);
       }
       let buf = await readLimited(res);

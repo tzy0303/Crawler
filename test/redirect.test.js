@@ -103,3 +103,33 @@ test('addBaseHref：插在 <head> 後面、原本有 <base> 不動、Big5 位元
   assert.deepEqual(addBaseHref(withBase, 'https://example.com/y'), withBase);
   assert.match(addBaseHref(Buffer.from('<p>沒有 head</p>'), 'https://e.com/a?q="x"').toString(), /^<base href="https:\/\/e\.com\/a\?q=%22x%22">/);
 });
+
+test('DNS 換 IP：連線前查到外部、連線時才變成內網 IP，也要擋下；gzip／br 壓縮的網頁照常讀', async () => {
+  const { setLookupForTest } = await import('../src/core/fetcher.js');
+  const { gzipSync, brotliCompressSync } = await import('node:zlib');
+  const page = Buffer.from('<html><body>OK-壓縮</body></html>');
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    if (req.url === '/gz') { res.setHeader('content-encoding', 'gzip'); return res.end(gzipSync(page)); }
+    if (req.url === '/br') { res.setHeader('content-encoding', 'br'); return res.end(brotliCompressSync(page)); }
+    res.end(`<html><body>HOST=${req.headers.host}</body></html>`);
+  });
+  const port = await listen(server);
+  // 連線前的檢查一律放行（模擬第一次 DNS 回外部 IP）；連線時的 DNS 一律回本機
+  setUrlCheckForTest(async () => {});
+  const toLocal = (host, opts, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }]);
+  try {
+    // 測試時先允許本機：確認真的是用這裡查到的 IP 連線，Host 也還是原本的網域
+    setLookupForTest(toLocal, () => true);
+    assert.match(await fetchHtml(`http://rebind.test:${port}/`, { minInterval: 0 }), new RegExp(`HOST=rebind.test:${port}`));
+    assert.match(await fetchHtml(`http://rebind.test:${port}/gz`, { minInterval: 0 }), /OK-壓縮/);
+    assert.match(await fetchHtml(`http://rebind.test:${port}/br`, { minInterval: 0 }), /OK-壓縮/);
+    // 平常的判斷：連線時查到內網 IP 就不連，而且不重試
+    setLookupForTest(toLocal, null);
+    await assert.rejects(fetchHtml(`http://rebind.test:${port}/`, { minInterval: 0 }), /內部網路位址：rebind\.test（127\.0\.0\.1）/);
+  } finally {
+    setLookupForTest(null);
+    setUrlCheckForTest(null);
+    server.close();
+  }
+});
