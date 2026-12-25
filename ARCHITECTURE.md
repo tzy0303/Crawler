@@ -130,7 +130,7 @@ adapter.listUrl(page) ──fetch──▶ HTML ──adapter.parseList──▶
 | `differ.js` | 判斷同一筆、新增／修改、寫修改紀錄 | extract、store |
 | `fields.js` | 欄位型別推斷、可篩選欄位統計 | extract、store、shared/query |
 | `store.js` | 開資料庫、建表、舊版升級、交易 `tx`、SQL 快取 `stmt` | differ（matchKey）、shared/time |
-| `merge.js` | 把另一個資料庫的網站資料整批併進來 | store |
+| `merge.js` | 把另一個資料庫的網站資料整批併進來；片段筆數少於主資料庫一半（含 0 筆）就不合併 | store |
 | `github.js` | GitHub API（推分支、下載檔案、觸發 workflow） | 無 |
 | `sites-file.js` | 讀寫 `sites.json` | 無 |
 | `fsutil.js` | 刪除／複製資料夾（Node 25 在 Windows 中文路徑的 rmSync 會當掉）；`unsafeOutputDir` 檢查匯出資料夾能不能整個刪掉 | 無 |

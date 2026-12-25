@@ -284,6 +284,44 @@ test('合併另一個資料庫的網站資料：整批取代該網站，id 重�
   }
 });
 
+test('合併：家裡的資料庫是空的或少了一半以上時不合併，主資料庫完全不動', async () => {
+  const { mergeSitesFrom } = await import('../src/core/merge.js');
+  const dir = new URL('./fixtures/_merge/', import.meta.url);
+  mkdirSync(dir, { recursive: true });
+  const srcFile = fileURLToPath(new URL('shrunk.db', dir));
+  const makeSrc = (n) => {
+    for (const f of ['shrunk.db', 'shrunk.db-wal', 'shrunk.db-shm']) { try { unlinkSync(new URL(f, dir)); } catch {} }
+    const src = openDb(srcFile);
+    // 剛重建的資料庫：只有一次抓取紀錄，活動 n 筆
+    src.prepare("INSERT INTO crawl_runs (site_id, trigger, started_at, status) VALUES ('beclass', 'schedule', '2026-12-25 06:00:00', 'success')").run();
+    for (let i = 0; i < n; i++) upsertEvent(src, 'beclass', { name: `新${i}`, fields: {} });
+    src.exec('PRAGMA journal_mode = DELETE;');
+    src.close();
+  };
+  try {
+    const db = openDb(':memory:');
+    for (let i = 0; i < 50; i++) upsertEvent(db, 'beclass', { name: `線上${i}`, fields: {} });
+    for (let i = 0; i < 20; i++) upsertEvent(db, 'huashan', { name: `h${i}`, fields: {} });
+    const snapshot = () => db.prepare('SELECT site_id, name FROM events ORDER BY id').all();
+    const before = snapshot();
+    const runsBefore = db.prepare('SELECT COUNT(*) n FROM crawl_runs').get().n;
+
+    for (const n of [0, 24]) {
+      makeSrc(n);
+      assert.throws(() => mergeSitesFrom(db, srcFile, () => {}), /不合併/, `片段 ${n} 筆不能取代線上 50 筆`);
+      assert.deepEqual(snapshot(), before);
+      assert.equal(db.prepare('SELECT COUNT(*) n FROM crawl_runs').get().n, runsBefore);
+    }
+
+    makeSrc(25); // 剛好一半：正常合併
+    mergeSitesFrom(db, srcFile, () => {});
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM events WHERE site_id = 'beclass'").get().n, 25);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM events WHERE site_id = 'huashan'").get().n, 20);
+  } finally {
+    for (const f of ['shrunk.db', 'shrunk.db-wal', 'shrunk.db-shm']) { try { unlinkSync(new URL(f, dir)); } catch {} }
+  }
+});
+
 test('地點統一：活動地點/地區/預設地點 → 地點；補上的地點不算修改', async () => {
   const { addDerivedFields } = await import('../src/core/extract.js');
   const a = { 活動地點: '華山 東2館' };

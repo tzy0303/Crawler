@@ -15,8 +15,27 @@ export function mergeSitesFrom(db, srcFile, log = console.log) {
   }
 }
 
+/** 片段的筆數少於主資料庫的這個比例就不合併（家裡的資料庫被清空、重建或只抓到一部分） */
+export const MIN_KEEP_RATIO = 0.5;
+
+/**
+ * 合併前先逐個網站比對筆數，有問題就整個不合併（丟錯誤讓這一步失敗，主資料庫完全不動）：
+ * 片段 0 筆而主資料庫有資料、或片段少於主資料庫的一半，都表示家裡的資料庫出了問題，取代下去會把線上資料刪掉。
+ */
+function assertSafeToReplace(db, src, ids) {
+  const count = (d, siteId) => d.prepare('SELECT COUNT(*) n FROM events WHERE site_id = ?').get(siteId).n;
+  for (const siteId of ids) {
+    const incoming = count(src, siteId);
+    const current = count(db, siteId);
+    if (current > 0 && incoming < current * MIN_KEEP_RATIO) {
+      throw new Error(`[合併] ${siteId}：片段只有 ${incoming} 筆，主資料庫有 ${current} 筆，少了一半以上，不合併以免刪掉線上資料。請檢查家裡電腦的資料庫。`);
+    }
+  }
+}
+
 function copySites(db, src, log) {
   const ids = src.prepare('SELECT DISTINCT site_id FROM events UNION SELECT DISTINCT site_id FROM crawl_runs').all().map((r) => r.site_id);
+  assertSafeToReplace(db, src, ids);
   tx(db, () => {
     for (const siteId of ids) {
       db.prepare('DELETE FROM event_history WHERE event_id IN (SELECT id FROM events WHERE site_id = ?)').run(siteId);
