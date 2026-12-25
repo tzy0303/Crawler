@@ -94,6 +94,20 @@ export function setUrlCheckForTest(fn) {
 
 export const MAX_REDIRECT_HOPS = MAX_REDIRECTS;
 
+/**
+ * 轉址過的網頁：在 HTML 裡加上 <base href="轉址後的網址">，頁面裡的相對連結、圖片、程式才會以轉址後的位置為準
+ * （呼叫端拿到的只有 HTML，不知道最後的網址）。原本就有 <base> 的不動。
+ * 直接在位元組上插入（只加英數字元），Big5 之類的編碼不會被改壞。
+ */
+export function addBaseHref(buf, url) {
+  const text = Buffer.from(buf).toString('latin1');
+  if (/<base\s[^>]*href/i.test(text.slice(0, 65536))) return Buffer.from(buf);
+  const tag = Buffer.from(`<base href="${new URL(url).href.replace(/"/g, '%22')}">`, 'latin1');
+  const head = text.slice(0, 65536).match(/<head[^>]*>/i);
+  const at = head ? head.index + head[0].length : 0;
+  return Buffer.concat([Buffer.from(buf).subarray(0, at), tag, Buffer.from(buf).subarray(at)]);
+}
+
 /** 自己處理轉址，每一跳都檢查位址 */
 async function safeFetch(href, headers) {
   let url = new URL(href);
@@ -147,7 +161,9 @@ export async function fetchHtml(url, { minInterval = 1000, retries = 3, encoding
         }
         throw new Error(`HTTP ${res.status} ${url}`);
       }
-      const buf = await readLimited(res);
+      let buf = await readLimited(res);
+      // 被轉到別的網址：加上 <base>，解析連結時才會以轉址後的位置為準（res.url 是最後一跳的網址）
+      if (res.url && res.url !== new URL(url).href) buf = addBaseHref(buf, res.url);
       const enc = encoding === 'auto' ? detectEncoding(buf, res.headers.get('content-type')) : encoding;
       let html;
       try {

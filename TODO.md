@@ -25,6 +25,7 @@
 | P3 | 缺少架構、開發、資安文件 | ARCHITECTURE / DEVELOPMENT / SECURITY | ✅ | 文件裡的指令除了 `npx http-server` 以外都實際執行過 |
 | P4 | imapflow 2.10→2.15、mailparser 3.14→3.15、playwright-core 1.65→1.66 | `npm update`，再跑 `npm test`；IMAP 要實際讀一次信確認 | ⬜ | — |
 | P4 | ithelp 連結格式錯誤會讓整個網站失敗 | `articleLinks` 裡的 `new URL` 包 try，壞連結略過 | ✅ | 手動用壞連結測試，其他文章照常處理 |
+| P4 | 轉址到別的路徑後，相對連結以原網址解析（第二輪） | 轉址過的網頁加上 `<base href>`，解析連結以它為準 | ✅ | 本機假伺服器 302 到別的路徑；修正前瀏覽器載不到相對路徑的程式 |
 | P4 | 測試檔案太大 | 依模組拆檔 | ⬜ | — |
 | P4 | `crawler.js` 失敗時的 `recomputeSiteFields` 若也失敗會蓋掉原本的錯誤 | 收尾包 try，只記錄，往外丟原本的錯誤 | ✅ | 全部測試通過 |
 | P0 | 瀏覽器抓取時轉址沒再檢查位址（第二輪） | 程式自己跟轉址，每一跳檢查 | ✅ | 本機假伺服器 302 和 JavaScript 跳轉測試；修正前讀到內網內容 |

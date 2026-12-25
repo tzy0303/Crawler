@@ -123,7 +123,7 @@ adapter.listUrl(page) ──fetch──▶ HTML ──adapter.parseList──▶
 | 檔案 | 負責 | 依賴 |
 |---|---|---|
 | `crawler.js` | 一次抓取的流程（翻頁、詳細頁、停止條件、統計） | fetcher / browser、extract、differ、fields、store |
-| `fetcher.js` | 一般抓取：速率限制、重試、轉址、大小上限、編碼判斷、擋內部網路（SSRF） | challenge |
+| `fetcher.js` | 一般抓取：速率限制、重試、轉址、大小上限、編碼判斷、擋內部網路（SSRF）、轉址過的網頁加 `<base>` | challenge |
 | `browser.js` | 用 Chrome 抓（playwright-core）；每個請求和每一跳轉址都由程式代為連線並檢查內部網路 | fetcher、challenge |
 | `challenge.js` | 判斷「請確認你是真人」頁面：偵測到就停，不繞過 | 無 |
 | `extract.js` | 「標籤：值」抽取、名稱正規化、縣市／地區推算、衍生欄位 | 無 |
@@ -198,7 +198,7 @@ Adapter 介面：
 | `scripts/uninstall-runner.ps1` | 移除以前用的 GitHub self-hosted runner（已改用工作排程，只在清理舊電腦時用） |
 | `mail/README.txt` | 說明怎麼把 104 通知信的 .eml 放進 `mail/` |
 | `test/core.test.js` | 主要測試（抓取、判斷、加密、匯出、104 規則、SSRF 等） |
-| `test/redirect.test.js` | 轉址不能繞過「不連內網」：兩台本機假伺服器，測一般抓取和瀏覽器抓取（沒有 Chrome 的電腦跳過瀏覽器那個） |
+| `test/redirect.test.js` | 轉址不能繞過「不連內網」：兩台本機假伺服器，測一般抓取和瀏覽器抓取、轉址到別的路徑後相對連結正確（沒有 Chrome 的電腦跳過瀏覽器那個） |
 | `test/regressions.test.js` | 2026-12-25 第二輪找到的問題，每項一個修正前會失敗的測試 |
 | `test/fixtures/`（3 個 .html） | 測試資料：BeClass 舊版列表、2026-11 新版列表、詳細頁的真實結構節錄 |
 

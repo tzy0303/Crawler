@@ -95,14 +95,26 @@ function rawAnchorTitle($, a) {
   return lines.filter((l) => !DATE_RE.test(l) || l.length > 25).sort((x, y) => y.length - x.length)[0] ?? clean(lines[0]);
 }
 
+/** 頁面有 <base href>（例如轉址過的網頁）就以它為準解析相對連結，沒有就用頁面網址 */
+function baseOf($, pageUrl) {
+  const href = $('base[href]').first().attr('href');
+  if (!href) return pageUrl;
+  try {
+    return new URL(href, pageUrl).href;
+  } catch {
+    return pageUrl;
+  }
+}
+
 function collectAnchors($, pageUrl) {
+  const base = baseOf($, pageUrl);
   const out = [];
   $('a[href]').each((_, a) => {
     const href = $(a).attr('href').trim();
     if (!href || /^(javascript:|mailto:|tel:|#)/i.test(href)) return;
     let url;
     try {
-      url = new URL(href, pageUrl);
+      url = new URL(href, base);
     } catch {
       return;
     }
@@ -142,12 +154,13 @@ export function analyzeListPage(html, pageUrl) {
 
 /** 找「下一頁 / 2」連結，把頁碼換成 {page} */
 function suggestPageTemplate($, pageUrl) {
+  const base = baseOf($, pageUrl);
   let template = null;
   $('a[href]').each((_, a) => {
     if (template || !NEXT_TEXT.test($(a).text())) return;
     let u;
     try {
-      u = new URL($(a).attr('href'), pageUrl);
+      u = new URL($(a).attr('href'), base);
     } catch {
       return;
     }

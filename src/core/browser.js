@@ -1,5 +1,5 @@
 import { challengeError, isChallenge } from './challenge.js';
-import { checkUrl, MAX_REDIRECT_HOPS, throttle, UA } from './fetcher.js';
+import { addBaseHref, checkUrl, MAX_REDIRECT_HOPS, throttle, UA } from './fetcher.js';
 
 /**
  * 用真的瀏覽器（Chrome，無畫面）抓網頁：給「內容要等 JavaScript 跑完才出現」的網站用。
@@ -40,8 +40,9 @@ async function getContext() {
       const req = route.request();
       if (SKIP_TYPES.has(req.resourceType())) return route.abort();
       let response;
+      let url = req.url();
+      let redirected = false;
       try {
-        let url = req.url();
         for (let hop = 0; ; hop++) {
           await checkUrl(new URL(url));
           response = await route.fetch({ url, maxRedirects: 0, timeout: 30000 });
@@ -49,9 +50,15 @@ async function getContext() {
           if (!location) break;
           if (hop >= MAX_REDIRECT_HOPS) throw new Error('轉址太多次');
           url = new URL(location, url).href;
+          redirected = true;
         }
       } catch {
         return route.abort('blockedbyclient').catch(() => {});
+      }
+      // 網頁本身被轉到別的位置：交給瀏覽器的網址還是原本的，加上 <base> 讓相對連結和資源以新位置為準
+      if (redirected && req.resourceType() === 'document' && /html/i.test(response.headers()['content-type'] ?? '')) {
+        const body = addBaseHref(await response.body(), url);
+        return route.fulfill({ response, body }).catch(() => {});
       }
       await route.fulfill({ response }).catch(() => {});
     });

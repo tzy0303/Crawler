@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { closeBrowser, fetchRendered } from '../src/core/browser.js';
-import { fetchHtml, setUrlCheckForTest } from '../src/core/fetcher.js';
+import { addBaseHref, fetchHtml, setUrlCheckForTest } from '../src/core/fetcher.js';
 
 const SECRET = 'SECRET-INTERNAL';
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
@@ -63,4 +63,43 @@ test('IPv6 的 6to4、Teredo、IPv4 轉換位址裡藏的內網 IPv4 也擋', as
   const { isPrivateAddress } = await import('../src/core/fetcher.js');
   for (const ip of ['2002:7f00:1::', '2002:a9fe:a9fe::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '::ffff:0:127.0.0.1']) assert.equal(isPrivateAddress(ip), true, ip);
   for (const ip of ['2002:808:808::1', '2001:4860:4860::8888', '::ffff:0:8.8.8.8']) assert.equal(isPrivateAddress(ip), false, ip);
+});
+
+test('轉址到不同路徑：頁面裡的相對連結和相對資源都以轉址後的網址為準', { skip: !CHROME && '這台電腦沒有 Chrome' }, async () => {
+  const { createGenericAdapter } = await import('../src/adapters/generic.js');
+  const links = [1, 2, 3].map((i) => `<li><a href="event/${i}">第 ${i} 場活動說明會</a></li>`).join('');
+  const server = createServer((req, res) => {
+    if (req.url === '/old/list') { res.writeHead(302, { Location: '/new/list' }); return res.end(); }
+    if (req.url === '/new/list') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(`<html><head><script src="app.js"></script></head><body><ul>${links}</ul></body></html>`); }
+    if (req.url === '/new/app.js') { res.setHeader('content-type', 'text/javascript'); return res.end("document.addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<p>JS-LOADED</p>'))"); }
+    res.statusCode = 404; res.end('not found');
+  });
+  const site = `http://127.0.0.1:${await listen(server)}`;
+  setUrlCheckForTest(async () => {});
+  try {
+    const listUrl = `${site}/old/list`;
+    const check = (html, label) => {
+      const { items } = createGenericAdapter({ id: 't', name: 't', listUrl }).parseList(html, listUrl);
+      assert.deepEqual(items.map((i) => i.url).sort(), [1, 2, 3].map((i) => `${site}/new/event/${i}`), label);
+    };
+    const rendered = await fetchRendered(listUrl, { minInterval: 0, retries: 1, waitMs: 2000 });
+    assert.match(rendered, /JS-LOADED/, '瀏覽器要從轉址後的路徑載入 app.js');
+    check(rendered, '瀏覽器抓取');
+    check(await fetchHtml(listUrl, { minInterval: 0 }), '一般抓取');
+  } finally {
+    setUrlCheckForTest(null);
+    server.close();
+    await closeBrowser();
+  }
+});
+
+test('addBaseHref：插在 <head> 後面、原本有 <base> 不動、Big5 位元組不被改壞', () => {
+  const big5 = Buffer.from([0xa4, 0xa4, 0xa4, 0xe5]); // 「中文」的 Big5
+  const html = Buffer.concat([Buffer.from('<html><head><title>'), big5, Buffer.from('</title></head></html>')]);
+  const out = addBaseHref(html, 'https://example.com/new/list');
+  assert.equal(out.toString('latin1').indexOf('<head><base href="https://example.com/new/list">'), 6);
+  assert.ok(out.includes(big5), 'Big5 位元組要原樣保留');
+  const withBase = Buffer.from('<head><base href="/x/"></head>');
+  assert.deepEqual(addBaseHref(withBase, 'https://example.com/y'), withBase);
+  assert.match(addBaseHref(Buffer.from('<p>沒有 head</p>'), 'https://e.com/a?q="x"').toString(), /^<base href="https:\/\/e\.com\/a\?q=%22x%22">/);
 });
