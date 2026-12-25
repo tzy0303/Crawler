@@ -12,6 +12,19 @@ export function getSiteFields(db, siteId, { all = false } = {}) {
     .map(({ values_json, ...f }) => ({ ...f, filterable: !!f.filterable, values: JSON.parse(values_json ?? '[]') }));
 }
 
+const parseRunIds = (v) => [...new Set(String(v ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200);
+
+/**
+ * 「新」「改」標記要看哪幾次抓取（runs 由新到舊）：上上次成功之後的每一次，包括失敗的。
+ * 抓取中途失敗時，已抓到的活動照樣寫進資料庫；只看最後一次成功會漏標那幾筆。
+ * 只有一次成功或全部失敗時，列出來的都算。
+ */
+export function markRunIds(runs) {
+  const done = runs.filter((r) => r.status === 'done');
+  const since = done.length >= 2 ? done[1].id : 0;
+  return runs.filter((r) => r.id > since).map((r) => r.id);
+}
+
 /** 活動列表 + 篩選。p：URLSearchParams */
 export function queryEvents(db, p) {
   const site = p.get('site');
@@ -32,18 +45,20 @@ export function queryEvents(db, p) {
       args.push(op === '<=' && v.length === 10 ? `${v} 23:59:59` : v);
     }
   }
-  const kind = p.get('kind'); // new | updated（搭配 run = 某次抓取）
-  const run = p.get('run');
-  if (run) {
+  const kind = p.get('kind'); // new | updated（搭配 run = 一次或多次抓取，逗號分隔）
+  if (p.has('run')) {
+    const ids = parseRunIds(p.get('run'));
+    const marks = ids.map(() => '?').join(',') || 'NULL'; // 沒有合法的 id → 一筆都不符合
     if (kind === 'new') {
-      where.push('e.created_run = ?');
-      args.push(Number(run));
+      where.push(`e.created_run IN (${marks})`);
+      args.push(...ids);
     } else if (kind === 'updated') {
-      where.push('e.updated_run = ? AND e.created_run IS NOT e.updated_run');
-      args.push(Number(run));
+      // 這幾次抓取裡改過、而且不是這幾次才新增的
+      where.push(`e.updated_run IN (${marks}) AND (e.created_run IS NULL OR e.created_run NOT IN (${marks}))`);
+      args.push(...ids, ...ids);
     } else {
-      where.push('(e.created_run = ? OR e.updated_run = ?)');
-      args.push(Number(run), Number(run));
+      where.push(`(e.created_run IN (${marks}) OR e.updated_run IN (${marks}))`);
+      args.push(...ids, ...ids);
     }
   } else if (kind === 'updated') {
     where.push('e.updated_at > e.created_at');

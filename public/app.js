@@ -232,7 +232,7 @@ async function staticApi(u, opt = {}) {
   }
   throw fail('not found');
 }
-let fields = [], lastRun = null, state = { page: 1, sort: 'created', dir: 'desc' };
+let fields = [], markRuns = new Set(), state = { page: 1, sort: 'created', dir: 'desc' };
 const SHOW_COLS = 4;
 
 let siteList = [];
@@ -296,7 +296,7 @@ function currentParams(extra = {}) {
   const p = new URLSearchParams({ site: $('site').value, page: state.page, sort: state.sort, dir: state.dir, size: 50, ...extra });
   for (const k of ['q', 'created_from', 'created_to', 'updated_from', 'updated_to']) if ($(k).value) p.set(k, $(k).value);
   const kind = $('kind').value;
-  if ((kind === 'lastnew' || kind === 'lastupd') && lastRun) { p.set('run', lastRun.id); p.set('kind', kind === 'lastnew' ? 'new' : 'updated'); }
+  if ((kind === 'lastnew' || kind === 'lastupd') && markRuns.size) { p.set('run', [...markRuns].join(',')); p.set('kind', kind === 'lastnew' ? 'new' : 'updated'); }
   if (kind === 'updated') p.set('kind', 'updated');
   const f = buildFilters();
   if (Object.keys(f).length) p.set('filters', JSON.stringify(f));
@@ -315,8 +315,8 @@ async function loadEvents() {
   const head = `<thead><tr><th class="no">#</th>${th('name', '名稱')}${cols.map((c) => th(`f:${c}`, esc(c))).join('')}${th('created', '首次出現')}${th('updated', '最新更新')}${th('history', '歷史時間點')}</tr></thead>`;
   const base = (data.page - 1) * data.size;
   const body = data.rows.map((r, i) => {
-    const isNew = lastRun && r.created_run === lastRun.id;
-    const isUpd = lastRun && r.updated_run === lastRun.id && r.created_run !== r.updated_run;
+    const isNew = markRuns.has(r.created_run);
+    const isUpd = !isNew && markRuns.has(r.updated_run);
     return `<tr><td class="no">${base + i + 1}</td><td class="name">${isNew ? '<span class="badge b-new">新</span>' : ''}${isUpd ? '<span class="badge b-upd">改</span>' : ''}<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener" title="到原網站">${esc(r.name)} ↗</a></td>` +
       cols.map((c) => `<td data-l="${esc(c)}">${esc(r.fields[c])}</td>`).join('') +
       timeCell(r.first_seen, '首次出現') + timeCell(r.latest, '最新更新') +
@@ -344,9 +344,10 @@ async function loadSummary() {
 
 const failReason = (e = '') => /真人驗證|真人」/.test(e) ? '網站要求真人驗證' : /HTTP 40[13]|HTTP 429/.test(e) ? '網站拒絕存取' : /登入失敗/.test(e) ? '信箱登入失敗' : /HTTP 404/.test(e) ? '找不到網址' : '錯誤';
 async function loadRuns() {
-  const runs = await api(`/api/runs?site=${$('site').value}&limit=8`);
-  lastRun = runs.find((r) => r.status === 'done') ?? null;
-  $('runs').innerHTML = runs.map((r) => `<tr title="${esc(r.error ?? '')}"><td>${esc(r.started_at.slice(5, 16))}</td><td>${r.status === 'failed' ? `<span class="err">失敗：${esc(failReason(r.error))}</span>` : esc(r.status === 'done' ? '完成' : r.status === 'running' ? '執行中' : r.status)}</td><td>+${r.new_count} / *${r.updated_count}</td></tr>`).join('') || '<tr><td class="muted">尚未執行</td></tr>';
+  // 多拿一些：「新」「改」要看上上次成功之後的每一次抓取（中途失敗的也算），表格只列 8 次
+  const runs = await api(`/api/runs?site=${$('site').value}&limit=50`);
+  markRuns = new Set(Q.markRunIds(runs));
+  $('runs').innerHTML = runs.slice(0, 8).map((r) => `<tr title="${esc(r.error ?? '')}"><td>${esc(r.started_at.slice(5, 16))}</td><td>${r.status === 'failed' ? `<span class="err">失敗：${esc(failReason(r.error))}</span>` : esc(r.status === 'done' ? '完成' : r.status === 'running' ? '執行中' : r.status)}</td><td>+${r.new_count} / *${r.updated_count}</td></tr>`).join('') || '<tr><td class="muted">尚未執行</td></tr>';
   const r = runs[0];
   $('c_run').innerHTML = r ? (r.status === 'failed' ? `<span class="err">失敗：${esc(failReason(r.error))}</span>` : `${esc(rel(r.started_at))}　+${r.new_count} / *${r.updated_count}`) : '尚未執行';
   $('c_run_l').textContent = r ? `最近一次抓取（${r.started_at.slice(5, 16)}）` : '最近一次抓取';
