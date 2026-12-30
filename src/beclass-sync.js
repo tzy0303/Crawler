@@ -3,7 +3,7 @@
 // .env：SITE_PASSWORD、GH_SYNC_TOKEN（只授權此 repo：Contents、Actions 讀寫）、GH_REPO（例如 tzy0303/Crawler）
 //       選填 BECLASS_DB_FILE（預設 data/beclass.db）、GH_BRANCH（預設 main）、
 //       BACKUP_DIR（雲端資料庫的備份放哪，預設 data/backups；建議設成另一顆硬碟或雲端硬碟的同步資料夾）
-// 用法：node --env-file-if-exists=.env src/beclass-sync.js
+// 用法：node --env-file-if-exists=.env src/beclass-sync.js [--no-crawl]（--no-crawl：不重抓，只推送目前的資料）
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +32,7 @@ function run(script, ...args) {
 }
 
 // 抓取失敗（例如部分頁面逾時）仍推送已抓到的資料，和雲端版的做法一樣
-if (!run('crawl.js', '--site', 'beclass')) log('[BeClass 同步] 抓取有錯誤，仍推送目前資料');
+if (!process.argv.includes('--no-crawl') && !run('crawl.js', '--site', 'beclass')) log('[BeClass 同步] 抓取有錯誤，仍推送目前資料');
 if (!run('backfill.js')) {
   log('[BeClass 同步] 補齊地點失敗，停止');
   process.exit(1);

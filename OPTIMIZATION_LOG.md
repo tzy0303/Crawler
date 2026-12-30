@@ -4,6 +4,15 @@
 
 ---
 
+## 2026-12-30　BeClass 上傳檔太大被 GitHub 拒收
+
+- **檔案**：`src/fragment.js`、`src/beclass-sync.js`、`test/fragment.test.js`（新）
+- **問題**：BeClass 資料庫長到 45 MB，12/28 起推送 `data-beclass` 時 GitHub API 回 422（檔案太大），網站上的 BeClass 停在 12/27。
+- **內容**：片段先用 gzip 壓縮再加密（45 MB → 約 14 MB）；合併時自動判斷，沒壓縮的舊片段也能讀。`beclass-sync.js` 加 `--no-crawl`，補推時不用重抓。
+- **驗證**：新測試（壓縮加密後匯出再合併資料相同、舊格式仍可合併、錯誤密碼會失敗）。
+
+---
+
 ## 2026-12-25　全專案檢查與改善
 
 基準：commit `6ebb8a1`，44 個測試全部通過。結束時 50 個測試全部通過。
